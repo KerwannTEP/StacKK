@@ -118,3 +118,7 @@ julia --project=docs docs/make.jl
 
 If you use this package, please cite [Tep, Pichon & Petersen (2025)](https://doi.org/10.3847/1538-4357/add5e5);
 see [CITATION.bib](CITATION.bib).
+
+## LLM
+
+The original scientific code was written by the author. It was refactored into a package, tested and documented with the assistance of Claude Code; all the code was reviewed by the author.
