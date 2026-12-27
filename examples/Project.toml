@@ -1,0 +1,7 @@
+[deps]
+ArgParse = "c7e460c6-2fb9-53a9-8c5b-16f535851c63"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
+StacKK = "0d8c3883-a37e-4d8e-8d5b-e74f8baf80d8"
+
+[sources]
+StacKK = {path = ".."}
