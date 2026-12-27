@@ -130,3 +130,18 @@ end
         @test readdir(dirname(file)) == [basename(file)]    # no temporary file left
     end
 end
+
+@testset "Default directories" begin
+    # Beyond the tables of the package, which are left as they are
+    shipped = StacKK.coefficients_file(StacKK.default_coefficients_path(), 0, 0)
+    content = read(shipped)
+    mktempdir() do depot
+        with_scratch_directory(depot) do
+            basis = @test_logs (:info,) SpheroidalBasis(lmax = 0, mmax = 0, nmax = 21)
+            @test size(basis.gram_schmidt[(0, 0)]) == (22, 22)
+            @test isfile(StacKK.coefficients_file(StacKK.user_coefficients_path(), 0, 0))
+            @test_logs SpheroidalBasis(lmax = 0, mmax = 0, nmax = 21)
+        end
+    end
+    @test read(shipped) == content
+end

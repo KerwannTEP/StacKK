@@ -24,6 +24,7 @@ module StacKK
 
 using HDF5
 using LinearAlgebra
+using Scratch
 using SphericalHarmonics
 
 # Coordinates and models

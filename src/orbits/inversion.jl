@@ -1,8 +1,12 @@
 """
-    orbit_from_actions(model, Ju, Jv, Lz; nbu = 100, tol = 1e-5, maxiter = 50)
+    orbit_from_actions(model, Ju, Jv, Lz; nbu = 100, tol = 1e-5, maxiter = 50) -> Orbit
+    orbit_from_actions(model, Ju, Jv, Lz, params::NumericalParameters) -> Orbit
 
-Orbit of actions `(Ju, Jv, Lz)`, obtained with Newton's method on `(E, I3)`.
-Both `Ju` and `Jv` are sampled with `nbu` nodes.
+Orbit of actions `(Ju, Jv, Lz)`, with `Lz ≠ 0`. The inverse operation is [`actions`](@ref).
+
+The integrals of motion `(E, I3)` are found with Newton's method, whose steps are shortened to remain
+in the region of bound orbits. It stops once the distance to `(Ju, Jv)` is lower than `tol`, or
+after `maxiter` steps. Both `Ju` and `Jv` are sampled with `nbu` nodes.
 """
 function orbit_from_actions(model::AbstractStaeckelModel, Ju, Jv, Lz; nbu = 100, tol = 1e-5, maxiter = 50)
     Delta = coordinates(model).Delta

@@ -1,6 +1,7 @@
 using StacKK
 using HDF5
 using LinearAlgebra
+using Scratch: with_scratch_directory
 using Test
 
 # All tests by default, or those given as arguments, e.g.

@@ -1,0 +1,9 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+StacKK = "0d8c3883-a37e-4d8e-8d5b-e74f8baf80d8"
+
+[sources]
+StacKK = {path = ".."}
+
+[compat]
+Documenter = "1"

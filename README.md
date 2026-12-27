@@ -1,16 +1,23 @@
 # StacKK
- Mode computation of the Kuzmin-Kutuzov Staeckel cluster, used for [Tep & al. (2024)](https://ui.adsabs.harvard.edu/abs/2024arXiv241215033T/abstract). 
- 
-![til](./figs/bar_mode.gif)
+
+[![Documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://KerwannTEP.github.io/StacKK.jl/dev/)
+[![CI](https://github.com/KerwannTEP/StacKK.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/KerwannTEP/StacKK.jl/actions/workflows/CI.yml)
+
+Mode computation of the Kuzmin-Kutuzov Staeckel cluster, used for
+[Tep et al. (2025)](https://doi.org/10.3847/1538-4357/add5e5).
+
+![Bar mode of a rotating cluster](./figs/bar_mode.gif)
 
 ## Installation
 
-From the Julia package manager (Julia 1.10 or later):
+From the Julia prompt (Julia 1.10 or later):
 
 ```julia
 using Pkg
-Pkg.develop(path = "/path/to/StacKK")   # a local copy of this repository
+Pkg.add(url = "https://github.com/KerwannTEP/StacKK.jl")
 ```
+
+Once the package is in the General registry, `Pkg.add("StacKK")` is sufficient.
 
 ## Quick start
 
@@ -61,8 +68,8 @@ The radial functions of the basis are orthonormalised with exact Gram-Schmidt co
 shipped in `GS_coeffs/` go up to `nmax = 20`, for all `l ≤ 50` if `m = 0` and part of the harmonics
 otherwise. There is nothing to do to obtain others: `SpheroidalBasis` checks that the tabulated
 functions are orthonormal, and computes the coefficients which are missing, incorrect, or do not
-reach `nmax`. They are saved for the next time, by default in `GS_coeffs/`, where they replace the
-unsuitable files. Use `path` to keep them elsewhere:
+reach `nmax`. They are saved for the next time in a directory of the Julia depot
+(`StacKK.user_coefficients_path()`), without modifying `GS_coeffs/`. Use `path` to keep them elsewhere:
 
 ```julia
 basis = SpheroidalBasis(lmax = 10, mmax = 2, nmax = 30, path = "my_coeffs")
@@ -90,9 +97,24 @@ For `nmax > 10`, remember to call `response_matrix` with `gram_schmidt = :before
 | `src/response/`       | action grids, angular Fourier transforms, response matrix                |
 | `test/`               | unit tests, and comparison with matrices from the original scripts       |
 | `examples/`           | command-line script, user-defined model                                  |
+| `docs/`               | sources of the documentation                                             |
 
 ## Tests
 
 ```sh
 julia --project --threads=2 -e 'using Pkg; Pkg.test()'
 ```
+
+## Documentation
+
+To build it locally, in `docs/build/`:
+
+```sh
+julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+julia --project=docs docs/make.jl
+```
+
+## Citation
+
+If you use this package, please cite [Tep, Pichon & Petersen (2025)](https://doi.org/10.3847/1538-4357/add5e5);
+see [CITATION.bib](CITATION.bib).

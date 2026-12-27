@@ -19,25 +19,48 @@
 #   using StacKK
 #   StacKK.generate_gram_schmidt("my_coeffs"; lmax = 10, mmax = 2, nmax = 30)
 
+"""
+    Exact
+
+Type of the numbers used in the exact orthonormalisation, `Rational{BigInt}`.
+"""
 const Exact = Rational{BigInt}
 
-"The number `sign * sqrt(square)`, with `square` rational."
+"""
+    SignedRoot(sign, square)
+
+The number `sign * sqrt(square)`, with `square` rational.
+"""
 struct SignedRoot
     sign::Int
     square::Exact
 end
 
+"""
+    string(x::SignedRoot)
+
+Expression of the number in the files of coefficients, e.g. `"-sqrt(4/13)"`.
+"""
 Base.string(x::SignedRoot) =
     x.sign == 0 ? "0" : string(x.sign < 0 ? "-" : "", "sqrt(", numerator(x.square), "/", denominator(x.square), ")")
 
-"Exact integral of `(ξ-1)^p / (ξ+1)^q` over `1 ≤ ξ < ∞`, for `0 ≤ p ≤ q - 2`."
+"""
+    radial_integral(p, q)
+
+Exact integral of `(ξ-1)^p / (ξ+1)^q` over `1 ≤ ξ < ∞`, for `0 ≤ p ≤ q - 2`.
+"""
 function radial_integral(p, q)
     # 2^(p-q+1) Beta(p+1, q-p-1)
     beta = factorial(big(p)) * factorial(big(q - p - 2)) // factorial(big(q - 1))
     return beta // big(2)^(q - p - 1)
 end
 
-"Exact scalar product of the bare functions `k` and `n`, for the harmonic `(l, m)`."
+"""
+    bare_scalar_product(l, m, k, n)
+
+Exact scalar product `-∫ F_k D_n dξ` of the bare functions `k` and `n`, for the harmonic `(l, m)`.
+See [`bare_radial`](@ref StacKK.bare_radial) and [`bare_density`](@ref StacKK.bare_density).
+"""
 function bare_scalar_product(l, m, k, n)
     C0 = 8 * n^2
     C1 = 2 * (1 + 2 * n * (n + 1) - 3 * (2 * n + 1))
@@ -54,7 +77,11 @@ function bare_scalar_product(l, m, k, n)
     return -total
 end
 
-"Exact Gram matrix of the bare functions of the harmonic `(l, m)`, up to `nmax`."
+"""
+    gram_matrix(l, m, nmax)
+
+Exact Gram matrix of the bare functions of the harmonic `(l, m)`, up to `nmax`.
+"""
 function gram_matrix(l, m, nmax)
     ns = first_radial_index(m):nmax
     return Exact[bare_scalar_product(l, m, k, n) for k in ns, n in ns]
@@ -63,8 +90,9 @@ end
 """
     exact_gram_schmidt(l, m, nmax)
 
-Exact upper triangular matrix `Y` of the Gram-Schmidt coefficients of the harmonic `(l, m)`:
-column `j` holds the components of the `j`-th orthonormal function over the bare functions.
+Exact upper triangular matrix `Y` of the Gram-Schmidt coefficients of the harmonic `(l, m)`, as
+[`SignedRoot`](@ref StacKK.SignedRoot) numbers. Column `j` holds the components of the `j`-th
+orthonormal function over the bare functions.
 """
 function exact_gram_schmidt(l, m, nmax)
     0 <= m <= l || throw(ArgumentError("expected 0 ≤ m ≤ l, got l = $l, m = $m"))
@@ -94,13 +122,19 @@ function exact_gram_schmidt(l, m, nmax)
 end
 
 """
+    coefficient_table(l, m, nmax)
+
 Coefficients of the harmonic `(l, m)` as strings, in the layout of the files. Mathematica and Julia
 store matrices in opposite orders, hence the transposition.
 """
 coefficient_table(l, m, nmax) =
     permutedims(string.(exact_gram_schmidt(l, m, max(nmax, first_radial_index(m)))))
 
-"File of the coefficients of the harmonic `(l, m)`."
+"""
+    coefficients_file(path, l, m)
+
+File of the coefficients of the harmonic `(l, m)` in the directory `path`.
+"""
 coefficients_file(path, l, m) = joinpath(path, "h_1", "l_$l", "m_$m", "Y_l_$(l)_m_$m.hdf5")
 
 """
@@ -122,7 +156,12 @@ function generate_gram_schmidt(path; lmin = 0, lmax, mmin = 0, mmax, nmax = 20, 
     return path
 end
 
-# The file is written under a temporary name first, so that other processes never read a part of it.
+"""
+    save_coefficients(file, data)
+
+Write the coefficients `data` in `file`. A temporary name is used first, so that other processes never
+read an incomplete file.
+"""
 function save_coefficients(file, data)
     mkpath(dirname(file))
     temporary = tempname(dirname(file))

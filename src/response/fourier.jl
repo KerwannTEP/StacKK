@@ -5,12 +5,32 @@
 #     W = Wu * WvJ + WuJ * Wv,
 # where the "J" integrals include one part of the volume element, sinh²(u) or sin²(v).
 
+"""
+    resonance_count(kmax)
+
+Number of resonances `(k1, k2)` with `|k1|, |k2| ≤ kmax`.
+"""
 resonance_count(kmax) = (2 * kmax + 1)^2
 
-"Index of the resonance `(k1, k2)` in the tables."
+"""
+    resonance_index(k1, k2, kmax)
+
+Index of the resonance `(k1, k2)` in the tables, `k2` varying fastest.
+"""
 resonance_index(k1, k2, kmax) = 1 + (k2 + kmax) + (2 * kmax + 1) * (k1 + kmax)
 
-"Integrands of the `u` or `v` integrals, tabulated along half a period (`2 nbt + 1` anomalies)."
+"""
+    MotionTable(nodes, nfunctions)
+
+Integrands of the `u` or `v` integrals, tabulated along half a period on `nodes = 2 nbt + 1`
+anomalies.
+
+# Fields
+- `functions`: basis functions, `[node, function]`.
+- `momentum`: regularised momentum `p̃`.
+- `dpdE`, `dpdI3`, `dpdLz`: gradients of the momentum `p`, per unit anomaly.
+- `jacobian`: part of the volume element, `Δ⁴ sinh²u` or `Δ⁴ sin²v`, over `|∂(Ju, Jv)/∂(E, I3)|`.
+"""
 struct MotionTable
     functions::Matrix{Float64}    # basis functions, [node, function]
     momentum::Vector{Float64}     # regularised momentum p̃
@@ -20,10 +40,26 @@ struct MotionTable
     jacobian::Vector{Float64}     # part of the volume element
 end
 
+"""
+    MotionTable(nodes::Int, nfunctions::Int)
+
+Allocate a table filled with zeros.
+"""
 MotionTable(nodes::Int, nfunctions::Int) =
     MotionTable(zeros(nodes, nfunctions), (zeros(nodes) for _ in 1:5)...)
 
-"Storage needed to compute the Fourier transforms along one orbit."
+"""
+    FourierWorkspace
+
+Storage needed to compute the Fourier transforms along one orbit. Each task has its own.
+
+# Fields
+- `u`, `v`: a [`MotionTable`](@ref StacKK.MotionTable) for each motion.
+- `bare`: bare radial functions at one node.
+- `cosines`: `cos(k1 θ1 + k2 θ2 + m θ3)`, `[resonance]`.
+- `Wu`, `WuJ`: radial integrals, `[resonance, radial function]`.
+- `Wv`, `WvJ`: angular integrals, `[resonance, harmonic]`.
+"""
 struct FourierWorkspace
     u::MotionTable
     v::MotionTable
@@ -35,6 +71,12 @@ struct FourierWorkspace
     WvJ::Matrix{Float64}
 end
 
+"""
+    FourierWorkspace(nbt, kmax, nbn, nradial, nbl)
+
+Allocate the storage for `nbt` steps, `nbn` bare radial functions, `nradial` radial functions, and
+`nbl` harmonics.
+"""
 function FourierWorkspace(nbt, kmax, nbn, nradial, nbl)
     nodes, nbk = 2 * nbt + 1, resonance_count(kmax)
     return FourierWorkspace(MotionTable(nodes, nradial), MotionTable(nodes, nbl), zeros(nbn), zeros(nbk),
@@ -42,8 +84,10 @@ function FourierWorkspace(nbt, kmax, nbn, nradial, nbl)
 end
 
 """
-Tabulate the radial motion, from the apocentre to the pericentre. The columns of `transform` are
-the components, over the bare functions, of the radial functions to consider.
+    tabulate_radial!(ws, model, m, orbit, freq, nbt, transform)
+
+Fill `ws.u` with the radial motion, from the apocentre to the pericentre. The columns of `transform`
+are the components, over the bare functions, of the radial functions to consider.
 """
 function tabulate_radial!(ws::FourierWorkspace, model, m, orbit, freq, nbt, transform)
     Delta = coordinates(model).Delta
@@ -69,7 +113,12 @@ function tabulate_radial!(ws::FourierWorkspace, model, m, orbit, freq, nbt, tran
     end
 end
 
-"Tabulate the vertical motion, from the equator to the turning point `v0`."
+"""
+    tabulate_angular!(ws, model, m, orbit, freq, nbt, harmonics)
+
+Fill `ws.v` with the vertical motion, from the equator to the turning point `v0`, for the given
+`harmonics` `l`.
+"""
 function tabulate_angular!(ws::FourierWorkspace, model, m, orbit, freq, nbt, harmonics)
     Delta = coordinates(model).Delta
     tab = ws.v
@@ -91,7 +140,11 @@ function tabulate_angular!(ws::FourierWorkspace, model, m, orbit, freq, nbt, har
     end
 end
 
-"Fill `cosines` with `cos(k1 θ1 + k2 θ2 + m θ3)` for all resonances, by recurrence."
+"""
+    fill_cosines!(cosines, kmax, m, angles)
+
+Fill `cosines` with `cos(k1 θ1 + k2 θ2 + m θ3)` for all the resonances `(k1, k2)`, by recurrence.
+"""
 function fill_cosines!(cosines, kmax, m, angles)
     s1, c1 = sincos(angles[1])
     s2, c2 = sincos(angles[2])
@@ -115,7 +168,12 @@ function fill_cosines!(cosines, kmax, m, angles)
     return cosines
 end
 
-"Increments of the three angles over the anomaly step `dtheta`, evaluated at a node."
+"""
+    angle_increments(tab, node, freq, dtheta)
+
+Increments of the three angles over the anomaly step `dtheta`, evaluated at a node:
+`dθ_i = ∂p/∂J_i dx`.
+"""
 function angle_increments(tab::MotionTable, node, freq, dtheta)
     dpdE, dpdI3, dpdLz = tab.dpdE[node], tab.dpdI3[node], tab.dpdLz[node]
     (; Omega, dI3) = freq
@@ -125,8 +183,11 @@ function angle_increments(tab::MotionTable, node, freq, dtheta)
 end
 
 """
-Integrate all the functions of `tab` over the motion, jointly with the angles, with a RK4 scheme.
-`start` holds the angles at the first node, and `span` is the range of anomalies covered.
+    fourier_integrals!(W, WJ, tab, cosines, freq, start, span, nbt, m, kmax)
+
+Integrate all the functions of `tab` over the motion, jointly with the angles, with a RK4 scheme of
+`nbt` steps. `W` and `WJ` receive the integrals without and with the volume element. `start` holds the
+angles at the first node, and `span` is the range of anomalies covered.
 """
 function fourier_integrals!(W, WJ, tab::MotionTable, cosines, freq, start, span, nbt, m, kmax)
     fill!(W, 0.0)
@@ -161,7 +222,12 @@ function fourier_integrals!(W, WJ, tab::MotionTable, cosines, freq, start, span,
     end
 end
 
-"Compute the integrals `Wu`, `WuJ`, `Wv` and `WvJ` along an orbit."
+"""
+    fourier_transform!(ws, model, basis, m, orbit, freq, params, transform)
+
+Compute the integrals `Wu`, `WuJ`, `Wv` and `WvJ` of `ws` along an orbit. The Fourier transform of the
+element with radial function `n` and harmonic `l` is `Wu[k, n] WvJ[k, l] + WuJ[k, n] Wv[k, l]`.
+"""
 function fourier_transform!(ws::FourierWorkspace, model, basis, m, orbit, freq, params, transform)
     (; nbt, kmax) = params
     tabulate_radial!(ws, model, m, orbit, freq, nbt, transform)

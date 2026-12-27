@@ -2,13 +2,14 @@
     ResponseMatrix
 
 Response matrix at one frequency (matrices) or several (arrays whose last index is the frequency).
-For the distribution function `F(E, Lz) (1 + α sign(Lz))`, the matrix is `M = A + α (B + C)`:
-
-- `A`: non-rotating part;
-- `B`: contribution of rotation from the gradients of `F`;
-- `C`: contribution of rotation from the discontinuity at `Lz = 0`.
-
+For the distribution function `F(E, Lz) (1 + α sign(Lz))`, the matrix is `M = A + α (B + C)`.
 See [`total_matrix`](@ref) and [`dielectric_determinant`](@ref).
+
+# Fields
+- `omega`: the frequency, or the vector of frequencies.
+- `A`: non-rotating part.
+- `B`: contribution of rotation from the gradients of `F`.
+- `C`: contribution of rotation from the discontinuity at `Lz = 0`.
 """
 struct ResponseMatrix{N, W}
     omega::W
@@ -17,10 +18,19 @@ struct ResponseMatrix{N, W}
     C::Array{ComplexF64, N}
 end
 
+"""
+    show(io::IO, R::ResponseMatrix)
+
+Print the dimensions of the matrix.
+"""
 Base.show(io::IO, R::ResponseMatrix) =
     print(io, "ResponseMatrix(", join(size(R.A), "×"), ", ", length(R.omega), " frequencies)")
 
-"Sum of partial matrices, computed over distinct nodes of the action grid."
+"""
+    R::ResponseMatrix + S::ResponseMatrix
+
+Sum of partial matrices, computed at the same frequencies over distinct nodes of the action grid.
+"""
 function Base.:+(R::ResponseMatrix, S::ResponseMatrix)
     R.omega == S.omega || throw(ArgumentError("the matrices have different frequencies"))
     return ResponseMatrix(R.omega, R.A + S.A, R.B + S.B, R.C + S.C)
@@ -29,7 +39,7 @@ end
 """
     total_matrix(R; alpha = 0)
 
-Response matrix `A + α (B + C)` of the system of rotation parameter `alpha`.
+Response matrix `A + α (B + C)` of the system of rotation parameter `alpha`, between -1 and 1.
 """
 total_matrix(R::ResponseMatrix; alpha = 0.0) = R.A + alpha * (R.B + R.C)
 
@@ -75,6 +85,11 @@ function response_matrix(model::AbstractStaeckelModel, basis::SpheroidalBasis, m
     return ResponseMatrix(R.omega[1], R.A[:, :, 1], R.B[:, :, 1], R.C[:, :, 1])
 end
 
+"""
+    compute_response(model, basis, m, omegas; kwargs...)
+
+Implementation of [`response_matrix`](@ref) for a vector of frequencies.
+"""
 function compute_response(model, basis, m, omegas;
                           grid::ActionGrid = ActionGrid(),
                           params::NumericalParameters = NumericalParameters(),
@@ -109,7 +124,19 @@ end
 # Setup and workspaces
 ###############################################################
 
-"Everything which does not depend on the orbit."
+"""
+    ResponseSetup(model, basis, m, omegas, grid, params, gram_schmidt)
+
+Everything which does not depend on the orbit.
+
+# Fields
+- `model`, `basis`, `m`, `omegas`, `grid`, `params`: see [`response_matrix`](@ref).
+- `radial_transform`: radial functions used in the orbital integrals, as components over the bare
+  ones.
+- `matrix_transform`: transformation to apply to the final matrix.
+- `harmonics`: number `l` of each basis element.
+- `radial_column`, `angular_column`: columns of each basis element in `Wu` and `Wv`.
+"""
 struct ResponseSetup{M <: AbstractStaeckelModel}
     model::M
     basis::SpheroidalBasis
@@ -124,6 +151,11 @@ struct ResponseSetup{M <: AbstractStaeckelModel}
     angular_column::Vector{Int}          # column of each basis element in Wv
 end
 
+"""
+    ResponseSetup(model, basis, m, omegas, grid, params, gram_schmidt::Symbol)
+
+Prepare the transformations for `gram_schmidt = :after` or `:before`.
+"""
 function ResponseSetup(model, basis, m, omegas, grid, params, gram_schmidt)
     nbn = length(radial_indices(basis, m))
     ls = harmonic_indices(basis, m)
@@ -147,6 +179,11 @@ function ResponseSetup(model, basis, m, omegas, grid, params, gram_schmidt)
                          first.(elements), radial_column, [l - abs(m) + 1 for (l, _) in elements])
 end
 
+"""
+    FourierWorkspace(setup::ResponseSetup)
+
+Allocate the storage suited to a calculation.
+"""
 function FourierWorkspace(setup::ResponseSetup)
     (; basis, m, params, radial_transform) = setup
     return FourierWorkspace(params.nbt, params.kmax, size(radial_transform)...,
@@ -154,8 +191,10 @@ function FourierWorkspace(setup::ResponseSetup)
 end
 
 """
-Sum over `nodes`, with all threads, of the contributions that `add!(matrices, ws, setup, node)`
-adds to its `nmatrices` matrices.
+    threaded_sum(add!, setup, nodes, nmatrices)
+
+Sum over `nodes`, with all threads, of the contributions that `add!(matrices, ws, setup, node)` adds
+to its `nmatrices` matrices. Each task has its own matrices and workspace, so that no data is shared.
 """
 function threaded_sum(add!, setup::ResponseSetup, nodes, nmatrices)
     nbp = length(setup.harmonics)
@@ -178,7 +217,12 @@ end
 # Contribution of the orbits
 ###############################################################
 
-"Contribution to `A` and `B` of a node of the 3D action grid."
+"""
+    add_orbit!(matrices, ws, setup, node)
+
+Contribution to `A` and `B` of a node of the 3D action grid. It is added to `matrices[1]` if `Lz > 0`,
+and to `matrices[2]` otherwise.
+"""
 function add_orbit!(matrices, ws, setup::ResponseSetup, node)
     (; model, m) = setup
     Ju, Jv, Lz, jacobian = action_node(setup.grid, node)
@@ -193,7 +237,11 @@ function add_orbit!(matrices, ws, setup::ResponseSetup, node)
     end
 end
 
-"Contribution to `C` of a node of the 2D action grid: mean of both sides of `Lz = 0`."
+"""
+    add_boundary_orbit!(matrices, ws, setup, node)
+
+Contribution to `C` of a node of the 2D action grid: mean of both sides of `Lz = 0`.
+"""
 function add_boundary_orbit!(matrices, ws, setup::ResponseSetup, node)
     (; model, m, params) = setup
     Ju, Jv, jacobian = action_node_2d(setup.grid, node)
@@ -204,6 +252,11 @@ function add_boundary_orbit!(matrices, ws, setup::ResponseSetup, node)
     end
 end
 
+"""
+    prepare_orbit!(ws, setup, Ju, Jv, Lz) -> (orbit, freq)
+
+Orbit of the given actions and its frequencies. Its Fourier transforms are stored in `ws`.
+"""
 function prepare_orbit!(ws, setup::ResponseSetup, Ju, Jv, Lz)
     (; model, basis, m, params, radial_transform) = setup
     orbit = orbit_from_actions(model, Ju, Jv, Lz, params)
@@ -213,8 +266,10 @@ function prepare_orbit!(ws, setup::ResponseSetup, Ju, Jv, Lz)
 end
 
 """
+    add_resonances!(numerator, matrix, ws, setup, freq, jacobian)
+
 Add to the upper triangle of `matrix` the terms `numerator(k1, k2) Wp Wq / (ω - k⋅Ω)` of all the
-resonances. An element only contributes if `l + m + k2` is even.
+resonances, times `jacobian`. An element only contributes if `l + m + k2` is even.
 """
 function add_resonances!(numerator, matrix, ws, setup::ResponseSetup, freq, jacobian)
     (; m, omegas, params, harmonics, radial_column, angular_column) = setup
@@ -246,7 +301,11 @@ function add_resonances!(numerator, matrix, ws, setup::ResponseSetup, freq, jaco
     end
 end
 
-"Symmetrise the matrices, apply the Gram-Schmidt transformation, and normalise."
+"""
+    finalise(setup, matrix, prefactor)
+
+Symmetrise the matrices, apply the Gram-Schmidt transformation, and normalise.
+"""
 function finalise(setup::ResponseSetup, matrix, prefactor)
     Y = setup.matrix_transform
     result = similar(matrix)

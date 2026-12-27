@@ -30,19 +30,51 @@ See `examples/custom_model.jl` for a complete example.
 """
 abstract type AbstractStaeckelModel end
 
+"""
+    Base.broadcastable(model::AbstractStaeckelModel)
+
+Treat a model as a scalar in broadcasts, e.g. `potential.(model, us, v)`.
+"""
 Base.broadcastable(model::AbstractStaeckelModel) = Ref(model)
 
+"""
+    coordinates(model) -> SpheroidalCoordinates
+
+Coordinates in which the model is separable. Required for any
+[`AbstractStaeckelModel`](@ref).
+"""
 function coordinates end
+
+"""
+    staeckel_function(model, tau)
+
+The function `G(τ)` which defines the potential, for `τ ≥ c²`. Required for any
+[`AbstractStaeckelModel`](@ref).
+"""
 function staeckel_function end
+
+"""
+    staeckel_derivative(model, tau)
+
+The derivative `dG/dτ` of [`staeckel_function`](@ref StacKK.staeckel_function). Required for any
+[`AbstractStaeckelModel`](@ref).
+"""
 function staeckel_derivative end
 
 """
     distribution_function(model, E, Lz)
 
-Distribution function `F(E, Lz)` of the non-rotating system.
+Distribution function `F(E, Lz)` of the non-rotating system, for a bound orbit (`E < 0`). Required
+for any [`AbstractStaeckelModel`](@ref).
 """
 function distribution_function end
 
+"""
+    df_derivatives(model, E, Lz) -> (dFdE, dFdLz)
+
+Derivatives `∂F/∂E` (at fixed `Lz`) and `∂F/∂Lz` (at fixed `E`) of
+[`distribution_function`](@ref). Required for any [`AbstractStaeckelModel`](@ref).
+"""
 function df_derivatives end
 
 """
@@ -52,17 +84,34 @@ Mass density at `(u, v)`. Optional for custom models: the response matrix does n
 """
 function density end
 
+"""
+    gravitational_constant(model)
+
+Gravitational constant, in the units of the model. The default is 1.
+"""
 gravitational_constant(::AbstractStaeckelModel) = 1.0
 
-"Potential at the origin, i.e. the lowest energy available in the system."
+"""
+    central_potential(model)
+
+Potential at the origin, i.e. the lowest energy available in the system. The default is `G(a²)`.
+"""
 central_potential(model::AbstractStaeckelModel) = staeckel_function(model, coordinates(model).a^2)
 
-"The function `U(u)` of the Stäckel potential."
+"""
+    U_function(model, u)
+
+The function `U(u) = cosh²(u) G(λ)` of the Stäckel potential.
+"""
 function U_function(model::AbstractStaeckelModel, u)
     return cosh(u)^2 * staeckel_function(model, lambda_from_u(coordinates(model), u))
 end
 
-"The derivative `dU/du`."
+"""
+    U_derivative(model, u)
+
+The derivative `dU/du` of [`U_function`](@ref StacKK.U_function).
+"""
 function U_derivative(model::AbstractStaeckelModel, u)
     coords = coordinates(model)
     lambda = lambda_from_u(coords, u)
@@ -71,12 +120,20 @@ function U_derivative(model::AbstractStaeckelModel, u)
            cosh(u)^2 * dlambda * staeckel_derivative(model, lambda)
 end
 
-"The function `V(v)` of the Stäckel potential."
+"""
+    V_function(model, v)
+
+The function `V(v) = cos²(v) G(ν)` of the Stäckel potential.
+"""
 function V_function(model::AbstractStaeckelModel, v)
     return cos(v)^2 * staeckel_function(model, nu_from_v(coordinates(model), v))
 end
 
-"The derivative `dV/dv`."
+"""
+    V_derivative(model, v)
+
+The derivative `dV/dv` of [`V_function`](@ref StacKK.V_function).
+"""
 function V_derivative(model::AbstractStaeckelModel, v)
     coords = coordinates(model)
     nu = nu_from_v(coords, v)
@@ -88,14 +145,26 @@ end
 """
     potential(model, u, v)
 
-Gravitational potential at `(u, v)`.
+Gravitational potential `ψ(u, v) = (U(u) - V(v)) / (sinh²u + sin²v)`. The default expression is
+singular at the foci, `u = 0` and `v = 0` or `π`.
 """
 function potential(model::AbstractStaeckelModel, u, v)
     return (U_function(model, u) - V_function(model, v)) / (sinh(u)^2 + sin(v)^2)
 end
 
-# Contributions of the potential to d(p_u²)/du and d(p_v²)/dv.
+"""
+    radial_force_term(model, u)
+
+Contribution `-2 Δ² dU/du` of the potential to `d(p_u²)/du`. It may be overridden with a closed form
+in which the large factors `cosh(u)` are simplified.
+"""
 radial_force_term(model::AbstractStaeckelModel, u) =
     -2.0 * coordinates(model).Delta^2 * U_derivative(model, u)
+
+"""
+    angular_force_term(model, v)
+
+Contribution `2 Δ² dV/dv` of the potential to `d(p_v²)/dv`.
+"""
 angular_force_term(model::AbstractStaeckelModel, v) =
     2.0 * coordinates(model).Delta^2 * V_derivative(model, v)
