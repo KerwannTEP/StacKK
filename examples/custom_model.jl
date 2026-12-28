@@ -11,6 +11,6 @@ println("Orbit:       ", orbit)
 println("Frequencies: ", frequencies(model, orbit).Omega)
 
 basis = SpheroidalBasis(lmax = 3, mmax = 2, nmax = 3)
-grid = ActionGrid(nbJu = 8, nbJv = 8, nbLz = 8)
+grid = GaussLegendreGrid(nbJu = 8, nbJv = 8, nbLz = 8)
 R = response_matrix(model, basis, 2, -0.1 + 0.08im; grid, params = NumericalParameters(kmax = 4))
 println("det(I - M) = ", dielectric_determinant(R))
