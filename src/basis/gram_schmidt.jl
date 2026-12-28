@@ -53,17 +53,25 @@ end
 evaluate_coefficient(x, number = identity) = error("unexpected term in a Gram-Schmidt coefficient: $x")
 
 """
-    load_gram_schmidt(path, l, m, nmax)
+    coefficient_precision(nmax)
 
-Matrix `Y` of the Gram-Schmidt coefficients of the harmonic `(l, m)`: column `j` holds the
-components of the `j`-th orthonormal radial function over the bare ones.
+Number of bits needed to combine the coefficients up to `nmax`, which grow as `10^(3 nmax / 4)`.
+"""
+coefficient_precision(nmax) = 512 + 16 * nmax
+
+"""
+    load_gram_schmidt(path, l, m, nmax, radial)
+
+Orthonormal radial functions of the harmonic `(l, m)`: column `j` holds the components of the `j`-th
+one over the functions of [`radial_functions!`](@ref StacKK.radial_functions!). For `radial = :monomial`,
+they are the tabulated coefficients. For `radial = :jacobi`, they are deduced from them in high precision.
 
 The coefficients are read from `path`. If they are missing, do not reach `nmax`, or do not give an
 orthonormal basis, they are computed exactly and saved for the next time: in `path`, or in
 [`user_coefficients_path`](@ref StacKK.user_coefficients_path) if `path` is the directory shipped
 with the package, which is not modified.
 """
-function load_gram_schmidt(path, l, m, nmax)
+function load_gram_schmidt(path, l, m, nmax, radial)
     file = coefficients_file(path, l, m)
     data = suitable_coefficients(file, l, m, nmax)
     if data === nothing && path == default_coefficients_path()
@@ -74,7 +82,11 @@ function load_gram_schmidt(path, l, m, nmax)
         data = recompute_coefficients(file, l, m, nmax)
     end
     nbn = nmax - first_radial_index(m) + 1
-    return [parse_coefficient(data[j, i]) for i in 1:nbn, j in 1:nbn]
+    radial === :monomial && return [parse_coefficient(data[j, i]) for i in 1:nbn, j in 1:nbn]
+    return setprecision(BigFloat, coefficient_precision(nmax)) do
+        Y = [parse_coefficient(data[j, i], BigFloat) for i in 1:nbn, j in 1:nbn]
+        Float64.(BigFloat.(jacobi_components(m, nmax)) * Y)
+    end
 end
 
 """
@@ -108,11 +120,11 @@ end
     is_orthonormal(data, l, m, nmax)
 
 Whether the functions of coefficients `data`, up to `nmax`, are orthonormal: `YᵀGY = I`, with `Y`
-upper triangular and `G` the Gram matrix. Uses 512-bit numbers, as `G` is ill-conditioned.
+upper triangular and `G` the Gram matrix. Uses high-precision numbers, as `G` is ill-conditioned.
 """
 function is_orthonormal(data, l, m, nmax)
     ns = first_radial_index(m):nmax
-    return setprecision(BigFloat, 512) do
+    return setprecision(BigFloat, coefficient_precision(nmax)) do
         Y = try
             BigFloat[parse_coefficient(data[j, i], BigFloat) for i in eachindex(ns), j in eachindex(ns)]
         catch

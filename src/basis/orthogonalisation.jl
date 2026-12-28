@@ -3,8 +3,12 @@
 #     F_n(ξ) = (ξ-1)^n / (ξ+1)^(n+1),
 #
 # for the scalar product (F_k, F_n) = -∫ F_k D_n dξ over 1 ≤ ξ < ∞, where D_n is the density
-# associated with F_n (see `bare_density`). It is a transcription of the Mathematica notebook
-# OrthogonalizationRobijn.nb of the SPOCK repository.
+# associated with F_n by the Poisson equation (Tep et al. 2025, appendix D):
+#
+#     D_n = (ξ-1)^(n-1) / (ξ+1)^(n+3) (C0 + C1 (ξ-1) + C2 (ξ-1)²)
+#           - (ξ-1)^(n-1) / (ξ+1)^(n+1) (l(l+1) (ξ-1) + m²/(ξ+1)).
+#
+# It is a transcription of the Mathematica notebook OrthogonalizationRobijn.nb of the SPOCK repository.
 #
 # The Gram matrix is far too ill-conditioned for floating-point numbers, but its elements are
 # rational. With its Cholesky decomposition G = RᵀR, the coefficients are Y = R⁻¹. Rather than R,
@@ -12,6 +16,11 @@
 # both rational. Then
 #     Y[i, j] = (U⁻¹)[i, j] / sqrt(D[j]) = ± sqrt(rational),
 # so that exact rational arithmetic is sufficient.
+#
+# The coefficients Y are large and of alternate signs (1e13 for n = 20), because the F_n are almost
+# collinear. The basis `radial = :monomial` uses them as they are. The basis `radial = :jacobi` deduces
+# from them, in high precision, the components of the same orthonormal functions over orthogonal
+# polynomials, which are of order unity: see `jacobi_components`.
 #
 # `SpheroidalBasis` calls these functions whenever the tabulated coefficients are not suitable. To
 # prepare tables in advance, e.g. for the harmonics l ≤ 10, m ≤ 2 up to nmax = 30:
@@ -59,7 +68,6 @@ end
     bare_scalar_product(l, m, k, n)
 
 Exact scalar product `-∫ F_k D_n dξ` of the bare functions `k` and `n`, for the harmonic `(l, m)`.
-See [`bare_radial`](@ref StacKK.bare_radial) and [`bare_density`](@ref StacKK.bare_density).
 """
 function bare_scalar_product(l, m, k, n)
     C0 = 8 * n^2
@@ -119,6 +127,22 @@ function exact_gram_schmidt(l, m, nmax)
         V[i, j] = -sum(U[i, k] * V[k, j] for k in i+1:j)
     end
     return [SignedRoot(Int(sign(V[i, j])), V[i, j]^2 / D[j]) for i in 1:N, j in 1:N]
+end
+
+"""
+    jacobi_components(m, nmax)
+
+Exact upper triangular matrix `C` of the components of the bare functions, up to `nmax`, over the
+functions of [`jacobi_functions!`](@ref StacKK.jacobi_functions!). If `Y` holds the Gram-Schmidt
+coefficients, `C * Y` holds the components of the same orthonormal functions over the latter.
+"""
+function jacobi_components(m, nmax)
+    n0 = first_radial_index(m)
+    beta = 2 * n0
+    f(n) = factorial(big(n))
+    # x^j = Σ_k C[k, j] P_k^(0, β)(2x - 1), from the integral of x^(j+β) P_k over [0, 1]
+    return Exact[k > j ? 0 : (2k + beta + 1) * binomial(big(j), big(k)) * f(k) * f(j + beta) // f(j + k + beta + 1)
+                 for k in 0:nmax-n0, j in 0:nmax-n0]
 end
 
 """

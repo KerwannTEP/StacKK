@@ -82,12 +82,13 @@ function effective_potential_gradient(model, u, Lz, I3)
 end
 
 """
-    shell_orbit(model, Lz, I3) -> (Es, us)
+    shell_orbit(model, Lz, I3; tolerances...) -> (Es, us)
 
 Energy and radius of the shell orbit, for which `u = us` is constant. `Es` is the minimum of the
-effective potential, i.e. the lowest energy available at `(Lz, I3)`.
+effective potential, i.e. the lowest energy available at `(Lz, I3)`. The keywords are those of
+[`scaled_bisection`](@ref StacKK.scaled_bisection).
 """
-function shell_orbit(model, Lz, I3)
+function shell_orbit(model, Lz, I3; tolerances...)
     gradient(u) = effective_potential_gradient(model, u, Lz, I3)
     ulow = 1.0
     while gradient(ulow) >= 0.0
@@ -97,18 +98,18 @@ function shell_orbit(model, Lz, I3)
     while gradient(uhigh) <= 0.0
         uhigh *= 2.0
     end
-    us = bisection(gradient, ulow, uhigh)
+    us = scaled_bisection(gradient, ulow, uhigh, energy_scale(model); tolerances...)
     return effective_potential(model, us, Lz, I3), us
 end
 
 """
-    radial_turning_points(model, E, Lz, I3) -> (u0, u1)
+    radial_turning_points(model, E, Lz, I3; tolerances...) -> (u0, u1)
 
 Turning points of the `u`-motion, or `(-1.0, -1.0)` if there is no such orbit, i.e. if `E` does not
 exceed the energy of the [`shell_orbit`](@ref StacKK.shell_orbit).
 """
-function radial_turning_points(model, E, Lz, I3)
-    Es, us = shell_orbit(model, Lz, I3)
+function radial_turning_points(model, E, Lz, I3; tolerances...)
+    Es, us = shell_orbit(model, Lz, I3; tolerances...)
     E <= Es && return -1.0, -1.0
 
     excess(u) = effective_potential(model, u, Lz, I3) - E
@@ -120,25 +121,28 @@ function radial_turning_points(model, E, Lz, I3)
     while effective_potential(model, uhigh, Lz, I3) < E
         uhigh *= 2.0
     end
-    return bisection(excess, ulow, us), bisection(excess, us, uhigh)
+    scale = energy_scale(model)
+    return scaled_bisection(excess, ulow, us, scale; tolerances...),
+           scaled_bisection(excess, us, uhigh, scale; tolerances...)
 end
 
 """
-    angular_turning_points(model, E, Lz, I3) -> (v0, v1)
+    angular_turning_points(model, E, Lz, I3; tolerances...) -> (v0, v1)
 
 Turning points of the `v`-motion, symmetric with respect to the equator `v = π/2`. Both are equal to
 `π/2` if `2Δ² (E + I3) ≤ Lz²`: there is no vertical motion.
 """
-function angular_turning_points(model, E, Lz, I3)
+function angular_turning_points(model, E, Lz, I3; tolerances...)
     2.0 * coordinates(model).Delta^2 * (E + I3) <= Lz^2 && return 0.5 * pi, 0.5 * pi
-    v0 = bisection(v -> pv_squared(model, v, E, Lz, I3), 0.0, 0.5 * pi)
+    v0 = scaled_bisection(v -> pv_squared(model, v, E, Lz, I3), 0.0, 0.5 * pi, action_scale(model)^2; tolerances...)
     return v0, pi - v0
 end
 
 """
-    Orbit(model, E, Lz, I3)
+    Orbit(model, E, Lz, I3; tolx = 1e-10, tolf = 1e-10)
 
-An orbit, given by its integrals of motion. Its turning points are computed on creation.
+An orbit, given by its integrals of motion. Its turning points are computed on creation, with the
+tolerances `tolx` and `tolf` of [`scaled_bisection`](@ref StacKK.scaled_bisection).
 See [`orbit_from_actions`](@ref) to obtain an orbit from its actions.
 
 # Fields
@@ -156,9 +160,9 @@ struct Orbit
     v1::Float64
 end
 
-function Orbit(model::AbstractStaeckelModel, E, Lz, I3)
-    return Orbit(E, Lz, I3, radial_turning_points(model, E, Lz, I3)...,
-                 angular_turning_points(model, E, Lz, I3)...)
+function Orbit(model::AbstractStaeckelModel, E, Lz, I3; tolerances...)
+    return Orbit(E, Lz, I3, radial_turning_points(model, E, Lz, I3; tolerances...)...,
+                 angular_turning_points(model, E, Lz, I3; tolerances...)...)
 end
 
 ###############################################################
