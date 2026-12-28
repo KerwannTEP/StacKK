@@ -99,6 +99,25 @@ Potential at the origin, i.e. the lowest energy available in the system. The def
 central_potential(model::AbstractStaeckelModel) = staeckel_function(model, coordinates(model).a^2)
 
 """
+    energy_scale(model)
+
+Unit of the energies in the numerical parameters: the depth `|ψ(0)|` of the
+[`central_potential`](@ref StacKK.central_potential).
+"""
+energy_scale(model::AbstractStaeckelModel) = abs(central_potential(model))
+
+"""
+    action_scale(model)
+
+Unit of the actions in the action grids and in the numerical parameters, `(a + c) √|ψ(0)|`. For a
+[`KuzminKutuzov`](@ref) cluster, it is `√(G M (a + c))`.
+"""
+function action_scale(model::AbstractStaeckelModel)
+    (; a, c) = coordinates(model)
+    return (a + c) * sqrt(energy_scale(model))
+end
+
+"""
     U_function(model, u)
 
 The function `U(u) = cosh²(u) G(λ)` of the Stäckel potential.
