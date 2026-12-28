@@ -1,7 +1,20 @@
 """
+    AbstractActionGrid
+
+Sampling of action space: a [`GaussLegendreGrid`](@ref) (default) or an [`ActionGrid`](@ref). A subtype has the
+fields `nbJu`, `nbJv` and `nbLz`, and methods for `steps`, `action_node` and `action_node_2d`. The weight
+of a node is its jacobian times the steps.
+
+The actions of a grid are in units of the [`action_scale`](@ref StacKK.action_scale) of the model, so that
+the same grid suits any system of units.
+"""
+abstract type AbstractActionGrid end
+
+"""
     ActionGrid(; nbJu = 128, nbJv = 128, nbLz = 80, cutoff = 0.01)
 
-Midpoint sampling of action space, uniform in `atan(Ju)`, `atan(Jv)` and `atan(Lz)`.
+Midpoint sampling of action space, uniform in `atan(Ju)`, `atan(Jv)` and `atan(Lz)`, where the actions
+are in units of the [`action_scale`](@ref StacKK.action_scale) of the model.
 The largest actions are left out through `cutoff`: the arctangents cover `[0, (1-cutoff) π/2]`
 for `Ju` and `Jv`, and `[-(1-cutoff) π/2, (1-cutoff) π/2]` for `Lz`. The nodes are symmetric with
 respect to `Lz = 0`, where orbits are singular: `nbLz` must be even.
@@ -9,7 +22,7 @@ respect to `Lz = 0`, where orbits are singular: `nbLz` must be even.
 Its nodes are numbered from 1 to `length(grid)`, `Lz` varying fastest and `Ju` slowest. Those of
 the 2D grid in `(Ju, Jv)` are numbered from 1 to `nbJu * nbJv`.
 """
-struct ActionGrid
+struct ActionGrid <: AbstractActionGrid
     nbJu::Int
     nbJv::Int
     nbLz::Int
@@ -31,11 +44,11 @@ Grid with the given number of nodes in each action.
 ActionGrid(; nbJu = 128, nbJv = 128, nbLz = 80, cutoff = 0.01) = ActionGrid(nbJu, nbJv, nbLz, cutoff)
 
 """
-    length(grid::ActionGrid)
+    length(grid::AbstractActionGrid)
 
 Number of nodes `nbJu * nbJv * nbLz` of the 3D grid.
 """
-Base.length(grid::ActionGrid) = grid.nbJu * grid.nbJv * grid.nbLz
+Base.length(grid::AbstractActionGrid) = grid.nbJu * grid.nbJv * grid.nbLz
 
 """
     steps(grid) -> (dtJu, dtJv, dtLz)
@@ -70,6 +83,85 @@ function action_node_2d(grid::ActionGrid, index::Int)
     dtJu, dtJv, _ = steps(grid)
     Ju, Jv = tan(dtJu * (iu - 0.5)), tan(dtJv * (iv - 0.5))
     return Ju, Jv, (1.0 + Ju^2) * (1.0 + Jv^2)
+end
+
+"""
+    GaussLegendreGrid(; nbJu = 16, nbJv = 32, nbLz = 64, scale_J = 0.3, scale_Lz = 0.7, Jmax = 20.0)
+
+Gauss-Legendre sampling of action space, in the variables `t` such that
+
+    Ju, Jv = scale_J t² / (1 - t),    |Lz| = scale_Lz t / (1 - t)
+
+The nodes are concentrated towards `Ju, Jv → 0`, where the distribution function of a flattened system
+is peaked. Each action is sampled up to `Jmax`; the rule covers `0 < t < 1`, i.e. all the actions, if
+`Jmax = Inf`. The contribution of the actions above the default is negligible. Each sign of `Lz` has its own
+rule with `nbLz / 2` nodes, since orbits are singular at `Lz = 0`: `nbLz` must be even. The scales and
+`Jmax` are in units of the [`action_scale`](@ref StacKK.action_scale) of the model.
+
+`Lz` needs the largest number of nodes and `Ju` the smallest, especially for a flattened system: the default is
+more accurate than 32 nodes in each action, for the same number of orbits. To check a result, increase
+`nbLz` first.
+
+The nodes are numbered as those of an [`ActionGrid`](@ref). The smallest `Ju` and `Jv` may be lower than
+the default `inversion_tol` of [`NumericalParameters`](@ref).
+"""
+struct GaussLegendreGrid <: AbstractActionGrid
+    nbJu::Int
+    nbJv::Int
+    nbLz::Int
+    Ju::Vector{Float64}           # nodes
+    Jv::Vector{Float64}
+    Lz::Vector{Float64}
+    weight_Ju::Vector{Float64}    # weights, including the jacobian dJ/dt
+    weight_Jv::Vector{Float64}
+    weight_Lz::Vector{Float64}
+end
+
+function GaussLegendreGrid(; nbJu = 16, nbJv = 32, nbLz = 64, scale_J = 0.3, scale_Lz = 0.7, Jmax = 20.0)
+    min(nbJu, nbJv, nbLz) >= 1 || throw(ArgumentError("the numbers of nodes must be positive"))
+    min(scale_J, scale_Lz, Jmax) > 0 || throw(ArgumentError("the scales and Jmax must be positive"))
+    iseven(nbLz) || throw(ArgumentError("nbLz must be even, got $nbLz"))
+
+    # Values of t at Jmax
+    x = Jmax / scale_J
+    tmax_J = isinf(Jmax) ? 1.0 : 2.0 / (1.0 + sqrt(1.0 + 4.0 / x))
+    tmax_Lz = isinf(Jmax) ? 1.0 : Jmax / (Jmax + scale_Lz)
+
+    function rule(nb)
+        t, w = tmax_J .* gauss_legendre(nb)
+        return scale_J .* t .^ 2 ./ (1 .- t), scale_J .* w .* t .* (2 .- t) ./ (1 .- t) .^ 2
+    end
+    Ju, weight_Ju = rule(nbJu)
+    Jv, weight_Jv = rule(nbJv)
+    t, w = tmax_Lz .* gauss_legendre(nbLz ÷ 2)
+    Lz, weight_Lz = scale_Lz .* t ./ (1 .- t), scale_Lz .* w ./ (1 .- t) .^ 2
+    return GaussLegendreGrid(nbJu, nbJv, nbLz, Ju, Jv, [-reverse(Lz); Lz],
+                             weight_Ju, weight_Jv, [reverse(weight_Lz); weight_Lz])
+end
+
+"""
+    gauss_legendre(nb) -> (nodes, weights)
+
+Gauss-Legendre rule with `nb` nodes over `[0, 1]`, from the eigenvectors of its Jacobi matrix
+(Golub-Welsch).
+"""
+function gauss_legendre(nb)
+    values, vectors = eigen(SymTridiagonal(zeros(nb), [k / sqrt(4.0 * k^2 - 1.0) for k in 1:nb-1]))
+    return (1.0 .+ values) ./ 2.0, vectors[1, :] .^ 2
+end
+
+# The weights are included in the jacobian of each node
+steps(::GaussLegendreGrid) = (1.0, 1.0, 1.0)
+
+function action_node(grid::GaussLegendreGrid, index::Int)
+    index2d, iz = fldmod1(index, grid.nbLz)
+    Ju, Jv, jacobian = action_node_2d(grid, index2d)
+    return Ju, Jv, grid.Lz[iz], jacobian * grid.weight_Lz[iz]
+end
+
+function action_node_2d(grid::GaussLegendreGrid, index::Int)
+    iu, iv = fldmod1(index, grid.nbJv)
+    return grid.Ju[iu], grid.Jv[iv], grid.weight_Ju[iu] * grid.weight_Jv[iv]
 end
 
 """

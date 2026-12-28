@@ -55,7 +55,7 @@ Storage needed to compute the Fourier transforms along one orbit. Each task has 
 
 # Fields
 - `u`, `v`: a [`MotionTable`](@ref StacKK.MotionTable) for each motion.
-- `bare`: bare radial functions at one node.
+- `radial`: radial functions before orthonormalisation, at one node.
 - `cosines`: `cos(k1 θ1 + k2 θ2 + m θ3)`, `[resonance]`.
 - `Wu`, `WuJ`: radial integrals, `[resonance, radial function]`.
 - `Wv`, `WvJ`: angular integrals, `[resonance, harmonic]`.
@@ -63,7 +63,7 @@ Storage needed to compute the Fourier transforms along one orbit. Each task has 
 struct FourierWorkspace
     u::MotionTable
     v::MotionTable
-    bare::Vector{Float64}         # bare radial functions at one node
+    radial::Vector{Float64}       # radial functions before orthonormalisation, at one node
     cosines::Vector{Float64}      # cos(k1 θ1 + k2 θ2 + m θ3), [resonance]
     Wu::Matrix{Float64}           # [resonance, radial function]
     WuJ::Matrix{Float64}
@@ -74,8 +74,8 @@ end
 """
     FourierWorkspace(nbt, kmax, nbn, nradial, nbl)
 
-Allocate the storage for `nbt` steps, `nbn` bare radial functions, `nradial` radial functions, and
-`nbl` harmonics.
+Allocate the storage for `nbt` steps, `nbn` radial functions before orthonormalisation, `nradial`
+radial functions to integrate, and `nbl` harmonics.
 """
 function FourierWorkspace(nbt, kmax, nbn, nradial, nbl)
     nodes, nbk = 2 * nbt + 1, resonance_count(kmax)
@@ -84,14 +84,15 @@ function FourierWorkspace(nbt, kmax, nbn, nradial, nbl)
 end
 
 """
-    tabulate_radial!(ws, model, m, orbit, freq, nbt, transform)
+    tabulate_radial!(ws, model, basis, m, orbit, freq, nbt, transform)
 
 Fill `ws.u` with the radial motion, from the apocentre to the pericentre. The columns of `transform`
-are the components, over the bare functions, of the radial functions to consider.
+are the components, over those of [`radial_functions!`](@ref StacKK.radial_functions!), of the radial
+functions to consider.
 """
-function tabulate_radial!(ws::FourierWorkspace, model, m, orbit, freq, nbt, transform)
+function tabulate_radial!(ws::FourierWorkspace, model, basis, m, orbit, freq, nbt, transform)
     Delta = coordinates(model).Delta
-    tab, n0 = ws.u, first_radial_index(m)
+    tab = ws.u
     for i in 0:2*nbt
         theta = pi / 2 - pi / (2.0 * nbt) * i
         u = from_anomaly(theta, orbit.u0, orbit.u1)
@@ -104,11 +105,9 @@ function tabulate_radial!(ws::FourierWorkspace, model, m, orbit, freq, nbt, tran
         tab.dpdLz[i+1] = -orbit.Lz / (p * sinhu2)
         tab.jacobian[i+1] = Delta^4 / freq.jacobian * sinhu2
 
-        for j in eachindex(ws.bare)
-            ws.bare[j] = bare_radial(n0 + j - 1, cosh(u))
-        end
+        radial_functions!(ws.radial, basis.radial, m, cosh(u))
         for f in axes(transform, 2)
-            tab.functions[i+1, f] = dot(view(transform, :, f), ws.bare)
+            tab.functions[i+1, f] = dot(view(transform, :, f), ws.radial)
         end
     end
 end
@@ -230,7 +229,7 @@ element with radial function `n` and harmonic `l` is `Wu[k, n] WvJ[k, l] + WuJ[k
 """
 function fourier_transform!(ws::FourierWorkspace, model, basis, m, orbit, freq, params, transform)
     (; nbt, kmax) = params
-    tabulate_radial!(ws, model, m, orbit, freq, nbt, transform)
+    tabulate_radial!(ws, model, basis, m, orbit, freq, nbt, transform)
     tabulate_angular!(ws, model, m, orbit, freq, nbt, harmonic_indices(basis, m))
     fourier_integrals!(ws.Wu, ws.WuJ, ws.u, ws.cosines, freq, (1.0 * pi, 0.0, 0.0), pi, nbt, m, kmax)
     fourier_integrals!(ws.Wv, ws.WvJ, ws.v, ws.cosines, freq, (0.0, 0.5 * pi, 0.0), pi / 2, nbt, m, kmax)
