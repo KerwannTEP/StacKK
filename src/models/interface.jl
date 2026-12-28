@@ -20,8 +20,10 @@ Create a subtype and implement:
 | `StacKK.distribution_function(model, E, Lz)`   | non-rotating DF, `F(E, Lz)`   |
 | `StacKK.df_derivatives(model, E, Lz)`          | the tuple `(∂F/∂E, ∂F/∂Lz)`   |
 
-The distribution function must be even in `Lz`, and normalised such that `∫ F d³x d³v` is
-the total mass. Everything else has a default. These defaults may be overridden, e.g. to use
+The distribution function must be normalised such that `∫ F d³x d³v` is the total mass, and
+even in `Lz`: rotation is added through the parameter `alpha`. If it is not even, but is
+continuous at `Lz = 0`, only the part `A` of the matrix is meaningful: use `alpha = 0` and
+`rotation = false`. Everything else has a default. These defaults may be overridden, e.g. to use
 closed forms which are numerically better behaved:
 `gravitational_constant`, `central_potential`, `potential`, `radial_force_term`,
 `angular_force_term`.

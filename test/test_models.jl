@@ -49,6 +49,32 @@ end
     end
 end
 
+@testset "Quadrature of the distribution function" begin
+    @test model.df_quadrature === :gauss_legendre
+    @test_throws ArgumentError KuzminKutuzov(df_quadrature = :never)
+    @test_throws ArgumentError KuzminKutuzov(nbK = 0)
+
+    values(mod, E, Lz) = (distribution_function(mod, E, Lz), StacKK.df_derivatives(mod, E, Lz)...)
+    for a in (0.62, 0.9)
+        cluster(quadrature, nb) = KuzminKutuzov(; a, c = 1 - a, nbK = nb, nbK_F = nb, df_quadrature = quadrature)
+        # An ordinary, a deeply bound, and an almost circular distant orbit
+        for (E, Lz) in ((-0.4, 0.3), (-0.95, 0.01), (-0.05, 3.1))
+            exact = values(cluster(:gauss_legendre, 400), E, Lz)
+            @test all(isapprox.(values(cluster(:gauss_legendre, 100), E, Lz), exact; rtol = 1e-10))
+            @test all(isapprox.(values(cluster(:midpoint, 40_000), E, Lz), exact; rtol = 1e-4))
+        end
+        # Even in Lz, and regular at Lz = 0
+        for quadrature in (:gauss_legendre, :midpoint)
+            dFdE, dFdLz = StacKK.df_derivatives(cluster(quadrature, 50), -0.4, 0.0)
+            @test isfinite(dFdE) && abs(dFdLz) < 1e-12 * abs(dFdE)
+        end
+    end
+
+    @test KuzminKutuzov() == KuzminKutuzov() != KuzminKutuzov(df_quadrature = :midpoint)
+    @test hash(KuzminKutuzov()) == hash(KuzminKutuzov())
+    @test length(repr(model)) < 200
+end
+
 @testset "Density from the distribution function" begin
     u, v = 0.8, 1.2
     R, _ = cylindrical_from_uv(model.coords, u, v)
