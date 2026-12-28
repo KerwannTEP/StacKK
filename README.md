@@ -118,6 +118,7 @@ basis = SpheroidalBasis(lmax = 10, mmax = 2, nmax = 10, radial = :monomial)
 | Path                  | Content                                                                  |
 |:----------------------|:-------------------------------------------------------------------------|
 | `src/coordinates.jl`  | spheroidal coordinates                                                   |
+| `src/quadrature.jl`   | Gauss-Legendre rule                                                      |
 | `src/models/`         | interface of the Stäckel models, Kuzmin-Kutuzov cluster                  |
 | `src/orbits/`         | turning points, actions, frequencies, inversion of the actions           |
 | `src/basis/`          | bi-orthogonal basis, check and calculation of its coefficients           |

@@ -3,3 +3,6 @@ Manifest.toml
 old/
 docs/build/
 /latex/
+/tep2025/
+*.png
+*.pdf

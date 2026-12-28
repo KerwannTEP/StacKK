@@ -22,7 +22,7 @@ Pages = ["coordinates.jl", "models/interface.jl", "models/kuzmin_kutuzov.jl"]
 Modules = [StacKK]
 Public = false
 Filter = Main.is_internal
-Pages = ["orbits/bisection.jl", "orbits/motion.jl", "orbits/actions.jl", "orbits/inversion.jl"]
+Pages = ["orbits/bisection.jl", "orbits/motion.jl", "orbits/meridional.jl", "orbits/actions.jl", "orbits/inversion.jl"]
 ```
 
 ## Basis
@@ -40,7 +40,7 @@ Pages = ["basis/gram_schmidt.jl", "basis/orthogonalisation.jl", "basis/spheroida
 Modules = [StacKK]
 Public = false
 Filter = Main.is_internal
-Pages = ["response/grids.jl", "response/fourier.jl", "response/response_matrix.jl"]
+Pages = ["quadrature.jl", "response/grids.jl", "response/boundary.jl", "response/fourier.jl", "response/response_matrix.jl"]
 ```
 
 ## Modes

@@ -81,6 +81,7 @@ dielectric_determinant
 Base.:+(::ResponseMatrix, ::ResponseMatrix)
 ActionGrid
 GaussLegendreGrid
+grid_part
 frequency_grid
 NumericalParameters
 ```

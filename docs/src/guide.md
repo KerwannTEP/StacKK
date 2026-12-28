@@ -137,10 +137,18 @@ and `Im(ω) ≥ 0.1`, doubling the number of nodes from 24 in each action change
 `Ju`, 0.4 % for `Jv` and 22 % for `Lz`. This is why the default grid has 16 × 32 × 64 nodes. The frequency of a
 mode may be converged long before the whole matrix is.
 
+The slower modes are the most sensitive to `nmax`. For `a = 0.9`, `c = 0.1`, `lmax = 20` and `alpha = 1`, they still move by
+several hundredths between `nmax = 10` and `nmax = 14`.
+
+The distribution function of [`KuzminKutuzov`](@ref) is an integral, computed by default with
+`df_quadrature = :gauss_legendre`. It is converged, except for extremely flattened clusters: increase `nbK` and
+`nbK_F` if `c/a < 0.02`. The alternative `df_quadrature = :midpoint` changes the matrix by about 0.01 %.
+
 [`GaussLegendreGrid`](@ref) concentrates the orbits where the distribution function of a flattened
 system is peaked. [`ActionGrid`](@ref), a midpoint rule
 in the arctangents of the actions, needs more orbits for the same accuracy, except for a small
-`Im(ω)`. Comparing both is a way to check the result.
+`Im(ω)`. For a rotating cluster with `a = 0.9`, its matrix is wrong by 12 % with 64 nodes in both `Ju` and `Jv`, and by 3 % with 128.
+Comparing both grids is a way to check the result, if [`ActionGrid`](@ref) has enough nodes.
 
 If the system does not rotate, `rotation = false` skips the part `C`.
 
@@ -152,12 +160,12 @@ If the system does not rotate, `rotation = false` skips the part `C`.
 julia --threads=auto
 ```
 
-To distribute a calculation over several machines, give each of them a part of the nodes of the grid,
-and add up the matrices:
+To distribute a calculation over several machines, give each of them a part of the nodes of the grid with
+[`grid_part`](@ref), and add up the matrices:
 
 ```@example guide
 part(i, n) = response_matrix(model, basis, 2, -0.1 + 0.08im; grid, params,
-                             nodes = i:n:length(grid), nodes2d = i:n:grid.nbJu*grid.nbJv)
+                             grid_part(grid, i, n)...)
 R = part(1, 2) + part(2, 2)
 dielectric_determinant(R; alpha = 0.5)
 ```

@@ -60,7 +60,8 @@ Stäckel potentials with the same foci, i.e. the same ``\Delta^2 = a^2 - c^2``, 
 
 - `StacKK.staeckel_derivative` and `StacKK.df_derivatives` should agree with finite differences.
 - `actions(model, orbit_from_actions(model, Ju, Jv, Lz))` should return `(Ju, Jv)`.
-- The distribution function must be even in `Lz`: rotation is added through the parameter `alpha`.
+- The distribution function must be even in `Lz`: rotation is added through the parameter `alpha`. If it is not,
+  but is continuous at `Lz = 0`, only the part `A` is meaningful: use `alpha = 0` and `rotation = false`.
 
 ## Closed forms
 

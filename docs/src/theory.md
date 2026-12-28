@@ -81,8 +81,13 @@ The density, and hence the potential, do not depend on ``\alpha``. Since the der
 - ``\mathbf{A}`` is the matrix of the non-rotating system;
 - ``\mathbf{B}`` has the same integrand, multiplied by ``\mathrm{sign}(L_z)``;
 - ``\mathbf{C}`` is an integral over ``(J_u, J_v)`` at ``L_z = 0``, with
-  ``\mathbf{k} \cdot \partial F / \partial \mathbf{J}`` replaced by ``2 m F``. It is evaluated as the
-  mean of its values at ``L_z = \pm`` `Lz_offset`.
+  ``\mathbf{k} \cdot \partial F / \partial \mathbf{J}`` replaced by ``2 m F``. These orbits
+  cross the axis, either between the foci or beyond them. Each family is sampled by its turning points, of which
+  ``E`` and ``I_3`` are explicit functions.
+
+The orbits of opposite ``L_z`` are mirror images: only one orbit of each pair is computed. The derivatives of ``F`` are
+evaluated for both signs of ``L_z``. If ``F`` is even in ``L_z``, as rotation requires, ``\mathbf{A}`` is an even function
+of ``\omega``, and ``\mathbf{B}`` and ``\mathbf{C}`` are odd.
 
 ## Numerical method
 
