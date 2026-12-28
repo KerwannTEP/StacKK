@@ -84,7 +84,7 @@ function radial_action_gradient_Lz(model, orbit::Orbit, nbu, eps)
     end
 
     # Remaining interval next to the turning point
-    dtheta = exp(tmin)
+    dtheta = exp(tstart)
     total += -dtheta * integrand(-0.5 * pi + 0.5 * dtheta)
     return total * (1 / pi)
 end

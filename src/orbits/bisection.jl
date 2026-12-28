@@ -2,7 +2,7 @@
     bisection(f, xl, xu; tolx = 1e-10, tolf = 1e-10, maxiter = 50)
 
 Root of the function `f` in the bracket `[xl, xu]`, at whose bounds `f` must have opposite signs.
-Stops once the bracket is narrower than `tolx`, or `|f|` lower than `tolf`.
+Stops once the bracket is narrower than `tolx`, or `|f|` lower than `tolf`, or after `maxiter` steps.
 """
 function bisection(f, xl::Float64, xu::Float64; tolx = 1.0e-10, tolf = 1.0e-10, maxiter = 50)
     fl, fu = f(xl), f(xu)
@@ -21,3 +21,12 @@ function bisection(f, xl::Float64, xu::Float64; tolx = 1.0e-10, tolf = 1.0e-10, 
         iter += 1
     end
 end
+
+"""
+    scaled_bisection(f, xl, xu, scale; tolx = 1e-10, tolf = 1e-10, maxiter = 50)
+
+Same as [`bisection`](@ref StacKK.bisection), with `tolf` relative to `scale`, the typical size of `f`.
+The result does not depend on the units of `f`.
+"""
+scaled_bisection(f, xl, xu, scale; tolf = 1.0e-10, kwargs...) =
+    bisection(f, xl, xu; tolf = tolf * scale, kwargs...)
