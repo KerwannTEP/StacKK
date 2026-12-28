@@ -14,7 +14,7 @@ function actions(model::AbstractStaeckelModel, orbit::Orbit; nbu = 100, nbv = 10
     (; E, Lz, I3, u0, u1, v0, v1) = orbit
     Ju = midpoint_action(u -> pu_squared(model, u, E, Lz, I3), u0, u1, nbu)
     Jv = midpoint_action(v -> pv_squared(model, v, E, Lz, I3), v0, v1, nbv)
-    return Ju, Jv
+    return radial_fraction(orbit) * Ju, Jv
 end
 
 """
@@ -48,7 +48,8 @@ function radial_action_gradient(model, orbit::Orbit, nbu)
         dJudE += Delta^2 * sinh(u)^2 / p
         dJudI3 += Delta^2 / p
     end
-    return dJudE * (1.0 / nbu), dJudI3 * (-1.0 / nbu)
+    fraction = radial_fraction(orbit)
+    return fraction * dJudE * (1.0 / nbu), fraction * dJudI3 * (-1.0 / nbu)
 end
 
 """
@@ -99,7 +100,7 @@ function angular_action_gradient(model, orbit::Orbit, nbv)
     dJvdE = dJvdI3 = dJvdLz = 0.0
     for i in 1:nbv
         theta = -0.5 * pi + pi / nbv * (i - 0.5)
-        v = from_anomaly(theta, orbit.v0, orbit.v1)
+        v = angular_position(orbit, theta)
         p = angular_momentum(model, orbit, theta)
         dJvdE += Delta^2 * sin(v)^2 / p
         dJvdI3 += Delta^2 / p
@@ -131,7 +132,7 @@ end
 
 Orbital frequencies of an orbit, as an [`OrbitFrequencies`](@ref StacKK.OrbitFrequencies). They are
 obtained by inverting the Jacobian matrix of `(E, I3, Lz) → (Ju, Jv, Lz)`. The keywords have the same
-meaning as in [`NumericalParameters`](@ref).
+meaning as in [`NumericalParameters`](@ref). For `Lz = 0`, they are the limits when `Lz → 0⁺`.
 
 # Examples
 ```julia
@@ -142,8 +143,12 @@ Omega_u, Omega_v, Omega_phi = frequencies(model, orbit).Omega
 """
 function frequencies(model::AbstractStaeckelModel, orbit::Orbit; nbu = 100, nbv = 100, eps_dJudLz = 0.01)
     dJudE, dJudI3 = radial_action_gradient(model, orbit, nbu)
-    dJudLz = radial_action_gradient_Lz(model, orbit, nbu, eps_dJudLz)
     dJvdE, dJvdI3, dJvdLz = angular_action_gradient(model, orbit, nbv)
+    if iszero(orbit.Lz)
+        dJudLz, dJvdLz = meridional_action_gradients(orbit)
+    else
+        dJudLz = radial_action_gradient_Lz(model, orbit, nbu, eps_dJudLz)
+    end
 
     # Inverse of the Jacobian matrix ∂(Ju, Jv, Lz)/∂(E, I3, Lz)
     det = dJudE * dJvdI3 - dJudI3 * dJvdE

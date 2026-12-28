@@ -5,6 +5,14 @@
 ###############################################################
 
 """
+    centrifugal_term(numerator, sin2)
+
+The ratio `numerator / sin2`, or zero if `Lz` and hence `numerator` vanish, including on the axis where
+`sin2 = 0`.
+"""
+centrifugal_term(numerator, sin2) = iszero(numerator) ? 0.0 : numerator / sin2
+
+"""
     pu_squared(model, u, E, Lz, I3)
 
 Squared momentum `p_u² = 2Δ² (E sinh²u - I3 - U(u)) - Lz²/sinh²u`. It is negative outside of the
@@ -13,7 +21,7 @@ turning points.
 function pu_squared(model, u, E, Lz, I3)
     Delta = coordinates(model).Delta
     sinhu2 = sinh(u)^2
-    return 2.0 * Delta^2 * (E * sinhu2 - I3 - U_function(model, u)) - Lz^2 / sinhu2
+    return 2.0 * Delta^2 * (E * sinhu2 - I3 - U_function(model, u)) - centrifugal_term(Lz^2, sinhu2)
 end
 
 """
@@ -25,7 +33,7 @@ turning points.
 function pv_squared(model, v, E, Lz, I3)
     Delta = coordinates(model).Delta
     sinv2 = sin(v)^2
-    return 2.0 * Delta^2 * (E * sinv2 + I3 + V_function(model, v)) - Lz^2 / sinv2
+    return 2.0 * Delta^2 * (E * sinv2 + I3 + V_function(model, v)) - centrifugal_term(Lz^2, sinv2)
 end
 
 """
@@ -149,6 +157,10 @@ See [`orbit_from_actions`](@ref) to obtain an orbit from its actions.
 - `E`, `Lz`, `I3`: energy, angular momentum, and third integral.
 - `u0`, `u1`: turning points in `u`, `u0 ≤ u ≤ u1` (`-1` if there is no such orbit).
 - `v0`, `v1`: turning points in `v`, `v0 ≤ v ≤ v1`, with `v1 = π - v0`.
+
+An orbit with `Lz = 0` crosses the axis. It is obtained from
+[`inner_meridional_orbit`](@ref StacKK.inner_meridional_orbit), with `u0 = -u1`, or
+[`outer_meridional_orbit`](@ref StacKK.outer_meridional_orbit), with `v0 = 0`.
 """
 struct Orbit
     E::Float64
@@ -230,6 +242,15 @@ function radial_momentum(model, orbit::Orbit, theta)
 end
 
 """
+    angular_position(orbit, theta)
+
+Position `v` at the anomaly `theta`. If the orbit crosses the axis at `v = 0`, there is no turning point, and
+the anomaly is `v - π/2`.
+"""
+angular_position(orbit::Orbit, theta) =
+    iszero(orbit.v0) ? max(theta + 0.5 * pi, 0.0) : from_anomaly(theta, orbit.v0, orbit.v1)
+
+"""
     angular_momentum(model, orbit, theta)
 
 Regularised momentum of the `v`-motion at the anomaly `theta`, see
@@ -237,6 +258,7 @@ Regularised momentum of the `v`-motion at the anomaly `theta`, see
 """
 function angular_momentum(model, orbit::Orbit, theta)
     (; E, Lz, I3, v0, v1) = orbit
+    iszero(v0) && return sqrt(pv_squared(model, angular_position(orbit, theta), E, Lz, I3))
     return regularised_momentum(v -> pv_squared(model, v, E, Lz, I3),
                                 v -> pv_squared_gradient(model, v, E, Lz), theta, v0, v1)
 end

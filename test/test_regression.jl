@@ -6,7 +6,8 @@
         filter(endswith(".hdf5"), readdir(joinpath(@__DIR__, "reference"); join = true))
     h5open(path) do file
         parameter(name) = read_attribute(file, name)
-        model = KuzminKutuzov(a = parameter("a"), c = parameter("c"), nbK = parameter("nbK"))
+        model = KuzminKutuzov(a = parameter("a"), c = parameter("c"), nbK = parameter("nbK"),
+                              df_quadrature = :midpoint)    # that of these scripts
         lmax, mmax, nmax = parameter("lmax"), parameter("mmax"), parameter("nmax")
         basis = SpheroidalBasis(; lmax, mmax, nmax, radial)
         params = NumericalParameters(kmax = parameter("kmax"), nbt = parameter("nbt"),
@@ -29,7 +30,12 @@
                  ("static_before", omega, (; grid = cube, integrands = :orthonormal, rotation = false)))
 
         for m in 0:mmax, (name, frequencies, options) in cases
-            R = response_matrix(model, basis, m, frequencies; params, options...)
+            # These scripts compute the orbits of each sign of Lz. Their nodes are only symmetric up to
+            # rounding errors, which the inversion of the actions amplifies.
+            nodes = get(options, :nodes, 1:length(options.grid))
+            negative = filter(node -> StacKK.action_node(options.grid, node)[3] < 0, nodes)
+            compute(; kwargs...) = response_matrix(model, basis, m, frequencies; params, boundary = :offset, options..., kwargs...)
+            R = compute(nodes = negative) + compute(nodes = setdiff(nodes, negative), nodes2d = 1:0)
             for part in (:A, :B, :C)
                 key = "m_$m/$(name)_$part"
                 haskey(file, key) || continue

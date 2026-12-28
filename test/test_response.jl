@@ -107,6 +107,72 @@ end
     @test norm(R.B) < 1e-8 * norm(R.A)
 end
 
+@testset "Pairs of orbits of opposite Lz" begin
+    g = ActionGrid(nbJu = 2, nbJv = 3, nbLz = 4)
+    for i in 1:length(g)
+        node, mirror = StacKK.action_node(g, i), StacKK.action_node(g, StacKK.mirror_node(g, i))
+        @test mirror[1:2] == node[1:2] && mirror[3] ≈ -node[3]
+    end
+    @test StacKK.mirrored_pairs(g, 1:5) == [(3, true), (4, true), (5, false)]
+    @test StacKK.mirrored_pairs(g, [1, 4, 4]) == [(1, false), (4, false), (4, false)]
+
+    # Same result as with one orbit per node
+    for m in 0:2, grid in (grid, GaussLegendreGrid(nbJu = 2, nbJv = 2, nbLz = 4))
+        nodes = 1:length(grid)
+        negative = filter(i -> StacKK.action_node(grid, i)[3] < 0, nodes)
+        paired = response_matrix(model, basis, m, omega; grid, params, nodes, nodes2d = 1:0)
+        single = response_matrix(model, basis, m, omega; grid, params, nodes = negative, nodes2d = 1:0) +
+                 response_matrix(model, basis, m, omega; grid, params, nodes = setdiff(nodes, negative), nodes2d = 1:0)
+        @test paired.A ≈ single.A rtol = 1e-9
+        @test norm(paired.B - single.B) < 1e-9 * norm(single.A)
+    end
+
+    # A is even in ω, B and C are odd
+    R = response_matrix(model, basis, 2, [omega, -omega]; grid, params)
+    @test R.A[:, :, 1] ≈ R.A[:, :, 2]
+    @test R.B[:, :, 1] ≈ -R.B[:, :, 2]
+    @test R.C[:, :, 1] ≈ -R.C[:, :, 2]
+end
+
+"A cluster whose distribution function is multiplied by tanh(Lz / width)."
+struct SmoothRotation <: AbstractStaeckelModel
+    inner::KuzminKutuzov
+    width::Float64
+end
+StacKK.coordinates(model::SmoothRotation) = StacKK.coordinates(model.inner)
+StacKK.staeckel_function(model::SmoothRotation, tau) = StacKK.staeckel_function(model.inner, tau)
+StacKK.staeckel_derivative(model::SmoothRotation, tau) = StacKK.staeckel_derivative(model.inner, tau)
+StacKK.distribution_function(model::SmoothRotation, E, Lz) = distribution_function(model.inner, E, Lz) * tanh(Lz / model.width)
+function StacKK.df_derivatives(model::SmoothRotation, E, Lz)
+    dFdE, dFdLz = StacKK.df_derivatives(model.inner, E, Lz)
+    step = tanh(Lz / model.width)
+    return dFdE * step, dFdLz * step + distribution_function(model.inner, E, Lz) * (1 - step^2) / model.width
+end
+
+@testset "Boundary term" begin
+    cluster = KuzminKutuzov(a = 0.7, c = 0.3)
+    small = SpheroidalBasis(lmax = 3, mmax = 2, nmax = 1)
+    fine = NumericalParameters(kmax = 3, nbt = 100)
+    @test_throws ArgumentError response_matrix(cluster, small, 2, omega; grid, params, boundary = :never)
+
+    # The orbits at Lz = 0 and those at a small Lz give the same limit
+    boundary(nbJu, nbJv, option) = response_matrix(cluster, small, 2, 0.3 + 0.3im; params = fine, nodes = 1:0,
+        grid = GaussLegendreGrid(; nbJu, nbJv, nbLz = 2), boundary = option).C
+    exact = boundary(24, 24, :exact)
+    @test exact ≈ transpose(exact)
+    @test boundary(16, 32, :exact) ≈ exact rtol = 3e-3
+    @test boundary(32, 64, :offset) ≈ exact rtol = 5e-3
+
+    # Without using the expression of C: sign(Lz) is the limit of a smooth function, whose response
+    # tends to B + C. Its distribution function is odd in Lz.
+    om = 0.3 + 0.3im
+    R = response_matrix(cluster, small, 2, om; params = fine, grid = GaussLegendreGrid(nbJu = 8, nbJv = 12, nbLz = 48))
+    g = GaussLegendreGrid(nbJu = 8, nbJv = 12, nbLz = 80, scale_Lz = 0.03)
+    smooth = response_matrix(SmoothRotation(cluster, 0.01), small, 2, om; params = fine, rotation = false, grid = g).A
+    @test norm(smooth - (R.B + exact)) < 0.03 * norm(R.B + exact)
+    @test norm(smooth - R.B) > 0.3 * norm(R.B + exact)
+end
+
 @testset "Threads" begin
     # The result depends neither on the thread, nor on the threaded context, of the call
     reference = response_matrix(model, basis, 1, omega; grid, params)
@@ -126,7 +192,7 @@ end
         _, freq = StacKK.prepare_orbit!(ws.fourier, setup, 0.3, 0.2, 0.4)
         sums = StacKK.BlockSum.(setup.blocks, 1)
         numerator(k1, k2) = 1.0 + 2k1 - 3k2
-        StacKK.add_resonances!(numerator, sums, ws, setup, freq, 0.7)
+        StacKK.add_resonances!((k1, k2) -> (numerator(k1, k2), 0.0), (StacKK.sum_of_terms,), (sums,), ws, setup, freq, 0.7)
 
         ls = first.(basis_elements(basis, m))
         W(q, k1, k2) = iseven(ls[q] + m + k2) ? begin
@@ -206,6 +272,15 @@ end
     split = response_matrix(model, basis, 1, omega; grid, params, nodes = 1:10, nodes2d = 1:2) +
             response_matrix(model, basis, 1, omega; grid, params, nodes = 11:36, nodes2d = 3:9)
     @test all(parts(whole) .≈ parts(split))
+end
+
+@testset "Parts of a grid" begin
+    parts_of_grid = [grid_part(grid, i, 4) for i in 1:4]
+    @test sort(reduce(vcat, part.nodes for part in parts_of_grid)) == 1:length(grid)
+    @test all(all(last, StacKK.mirrored_pairs(grid, part.nodes)) for part in parts_of_grid)
+    R = sum(response_matrix(model, basis, 2, omega; grid, params, part...) for part in parts_of_grid)
+    @test all(parts(R) .≈ parts(response_matrix(model, basis, 2, omega; grid, params)))
+    @test_throws ArgumentError grid_part(grid, 5, 4)
 end
 
 @testset "Units" begin

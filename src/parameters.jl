@@ -9,8 +9,9 @@ Numerical parameters of the orbital integrals.
 - `eps_dJudLz = 0.01`: controls the logarithmic sampling used for `∂Ju/∂Lz`.
 - `inversion_tol = 1e-5`, `inversion_maxiter = 50`: tolerance on the actions, and number of steps, of
   the Newton inversion `(Ju, Jv, Lz) → (E, I3, Lz)`.
-- `Lz_offset = 1e-3`: the `Lz = 0` boundary term of rotating systems is the mean of its values
-  at `±Lz_offset`.
+- `Lz_offset = 1e-3`: only used by the option `boundary = :offset` of [`response_matrix`](@ref), in which the
+  boundary term `C` of rotating systems is computed at `±Lz_offset` instead of `Lz = 0`. A smaller value requires more nodes along the orbits: with 100 of them, `1e-4` is less
+  accurate than the default; it needs `nbt`, `nbu` and `nbv` of at least 300.
 
 `inversion_tol` and `Lz_offset` are in units of the [`action_scale`](@ref StacKK.action_scale) of the
 model: they do not depend on its units.

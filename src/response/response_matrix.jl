@@ -72,9 +72,12 @@ much cheaper than calling the function for each of them. Rows and columns are or
   distinct for each harmonic. Both agree up to rounding errors, which are negligible for the basis
   `:jacobi`, and increase with `nmax` for `:monomial`. The former names `gram_schmidt = :after` and
   `gram_schmidt = :before` are deprecated.
+- `boundary = :exact`: calculation of `C`, an integral over the orbits with `Lz = 0`. `:exact` samples these
+  orbits by their turning points, with `2 nbJu nbJv` orbits. `:offset` replaces them by those of the action
+  grid at `Lz = ±Lz_offset`, which is less accurate.
 - `nodes = 1:length(grid)`, `nodes2d = 1:nbJu*nbJv`: nodes of the action grid to consider, for
   `A` and `B` and for `C`. To distribute the calculation over several machines, give a different
-  part to each of them and add up the results.
+  part to each of them, see [`grid_part`](@ref), and add up the results.
 
 The calculation uses all the threads available to Julia.
 """
@@ -99,6 +102,7 @@ function compute_response(model, basis, m, omegas;
                           params::NumericalParameters = NumericalParameters(),
                           rotation::Bool = true,
                           integrands::Symbol = :shared,
+                          boundary::Symbol = :exact,
                           gram_schmidt::Union{Nothing, Symbol} = nothing,    # deprecated
                           nodes = 1:length(grid),
                           nodes2d = 1:grid.nbJu*grid.nbJv)
@@ -110,20 +114,20 @@ function compute_response(model, basis, m, omegas;
     issubset(nodes2d, 1:grid.nbJu*grid.nbJv) ||
         throw(ArgumentError("nodes2d must be within 1:$(grid.nbJu * grid.nbJv)"))
 
-    setup = ResponseSetup(model, basis, m, omegas, grid, params, integrands)
+    boundary in (:exact, :offset) || throw(ArgumentError("boundary must be :exact or :offset, got :$boundary"))
 
-    # Orbits with Lz > 0 and Lz < 0 are kept apart, as they enter A and B with different signs
-    prograde, retrograde = threaded_sum(add_orbit!, setup, nodes, 2)
-    boundary, = threaded_sum(add_boundary_orbit!, setup, rotation && m != 0 ? nodes2d : (1:0), 1)
+    setup = ResponseSetup(model, basis, m, omegas, grid, params, integrands, boundary)
+    A, B = threaded_sum(add_orbit!, setup, mirrored_pairs(grid, nodes), 2)
+    C, = threaded_sum(add_boundary_orbit!, setup, rotation && m != 0 ? nodes2d : (1:0), 1)
 
     # Factor Δ: normalisation of the basis. Factor 2: jump of sign(Lz) at Lz = 0.
     Delta = coordinates(model).Delta
     dtJu, dtJv, dtLz = steps(grid)
-    prefactor = (2 * pi)^3 * 4 * pi * gravitational_constant(model) / Delta^2 * Delta * dtJu * dtJv
+    prefactor = (2 * pi)^3 * 4 * pi * gravitational_constant(model) / Delta^2 * Delta
     return ResponseMatrix(omegas,
-                          finalise(prograde + retrograde, prefactor * dtLz),
-                          finalise(prograde - retrograde, prefactor * dtLz),
-                          finalise(boundary, 2.0 * prefactor))
+                          finalise(A, prefactor * dtJu * dtJv * dtLz),
+                          finalise(B, prefactor * dtJu * dtJv * dtLz),
+                          finalise(C, 2.0 * prefactor))
 end
 
 """
@@ -177,7 +181,7 @@ function parity_blocks(harmonics, m, kmax)
 end
 
 """
-    ResponseSetup(model, basis, m, omegas, grid, params, integrands)
+    ResponseSetup(model, basis, m, omegas, grid, params, integrands, boundary = :exact)
 
 Everything which does not depend on the orbit.
 
@@ -190,6 +194,7 @@ Everything which does not depend on the orbit.
 - `harmonics`: number `l` of each basis element.
 - `radial_column`, `angular_column`: columns of each basis element in `Wu` and `Wv`.
 - `blocks`: the [`ParityBlock`](@ref StacKK.ParityBlock)s of the matrix.
+- `boundary`: the [`BoundaryGrid`](@ref StacKK.BoundaryGrid) for `C`, or `nothing` with `boundary = :offset`.
 """
 struct ResponseSetup{M <: AbstractStaeckelModel, G <: AbstractActionGrid}
     model::M
@@ -204,14 +209,15 @@ struct ResponseSetup{M <: AbstractStaeckelModel, G <: AbstractActionGrid}
     radial_column::Vector{Int}           # column of each basis element in Wu
     angular_column::Vector{Int}          # column of each basis element in Wv
     blocks::Vector{ParityBlock}
+    boundary::Union{Nothing, BoundaryGrid}
 end
 
 """
-    ResponseSetup(model, basis, m, omegas, grid, params, integrands::Symbol)
+    ResponseSetup(model, basis, m, omegas, grid, params, integrands::Symbol, boundary::Symbol = :exact)
 
 Prepare the transformations for `integrands = :shared` or `:orthonormal`.
 """
-function ResponseSetup(model, basis, m, omegas, grid, params, integrands)
+function ResponseSetup(model, basis, m, omegas, grid, params, integrands, boundary = :exact)
     nbn = length(radial_indices(basis, m))
     ls = harmonic_indices(basis, m)
     elements = basis_elements(basis, m)
@@ -232,7 +238,8 @@ function ResponseSetup(model, basis, m, omegas, grid, params, integrands)
     end
     return ResponseSetup(model, basis, m, omegas, grid, params, radial_transform, harmonic_transforms,
                          first.(elements), radial_column, [l - abs(m) + 1 for (l, _) in elements],
-                         parity_blocks(first.(elements), m, params.kmax))
+                         parity_blocks(first.(elements), m, params.kmax),
+                         boundary === :exact ? BoundaryGrid(grid.nbJu, grid.nbJv) : nothing)
 end
 
 """
@@ -276,21 +283,23 @@ Storage needed to add the contribution of one orbit to a [`BlockSum`](@ref StacK
 - `W`: Fourier transforms of the basis elements, `[resonance, element]`.
 - `bare`: the same, before the transformations of the setup.
 - `weighted`: `W` times the weights of the resonances.
-- `numerators`, `frequencies`: numerator and frequency `k⋅Ω` of each resonance.
-- `weights`: resonant weights `numerator / (ω - k⋅Ω)`.
+- `numerators`, `mirrored`: numerators of each resonance, for the orbit and its mirror image.
+- `frequencies`: frequency `k⋅Ω` of each resonance.
+- `weights`: resonant weights, such as `numerator / (ω - k⋅Ω)`.
 """
 struct BlockWorkspace
     W::Matrix{Float64}
     bare::Matrix{Float64}
     weighted::Matrix{Float64}
     numerators::Vector{Float64}
+    mirrored::Vector{Float64}
     frequencies::Vector{Float64}
     weights::Vector{ComplexF64}
 end
 
 function BlockWorkspace(block::ParityBlock)
     nbk, nbp = length(block.rows), length(block.elements)
-    return BlockWorkspace((zeros(nbk, nbp) for _ in 1:3)..., zeros(nbk), zeros(nbk), zeros(ComplexF64, nbk))
+    return BlockWorkspace((zeros(nbk, nbp) for _ in 1:3)..., (zeros(nbk) for _ in 1:3)..., zeros(ComplexF64, nbk))
 end
 
 """
@@ -376,41 +385,75 @@ end
 # Contribution of the orbits
 ###############################################################
 
-"""
-    add_orbit!(sums, ws, setup, node)
+# The orbits of angular momenta Lz and -Lz are mirror images. The transforms and the frequency k⋅Ω of the
+# second one for the resonance k = (k1, k2, m) are W and -k'⋅Ω of the first one, for k' = (-k1, -k2, m). As the
+# sum covers both k and k', a single orbit gives both terms
+#     N / (ω - ν)  and  N' / (ω + ν),    ν = k⋅Ω,
+# where N = k⋅∂F/∂J is taken at Lz, and N' at -Lz for k'. Their sum enters A, and their difference B. If F is
+# even in Lz, N' = -N. This is not required: F is evaluated on both sides.
+sum_of_terms(omega, nu, N, mirrored) = N / (omega - nu) + mirrored / (omega + nu)
+difference_of_terms(omega, nu, N, mirrored) = N / (omega - nu) - mirrored / (omega + nu)
 
-Contribution to `A` and `B` of a node of the 3D action grid. It is added to `sums[1]` if `Lz > 0`,
-and to `sums[2]` otherwise.
 """
-function add_orbit!(sums, ws, setup::ResponseSetup, node)
+    mirrored_pairs(grid, nodes) -> Vector{Tuple{Int, Bool}}
+
+The nodes whose orbit must be computed, and whether each one also stands for its
+[`mirror_node`](@ref StacKK.mirror_node). It does if both belong to `nodes`.
+"""
+function mirrored_pairs(grid, nodes)
+    selected = BitSet(nodes)
+    # A repeated node counts several times
+    length(selected) == length(nodes) || return [(node, false) for node in nodes]
+    pairs = Tuple{Int, Bool}[]
+    for node in nodes
+        mirror = mirror_node(grid, node)
+        paired = mirror in selected
+        (paired && mirror > node) || push!(pairs, (node, paired))    # Lz increases with the node
+    end
+    return pairs
+end
+
+"""
+    add_orbit!(sums, ws, setup, (node, paired))
+
+Contribution to `A`, in `sums[1]`, and to `B`, in `sums[2]`, of a node of the 3D action grid and, if `paired`,
+of that of opposite `Lz`.
+"""
+function add_orbit!(sums, ws, setup::ResponseSetup, (node, paired))
     (; model, m) = setup
     # The nodes are in units of the action scale
     scale = action_scale(model)
     Ju, Jv, Lz, jacobian = action_node(setup.grid, node)
     orbit, freq = prepare_orbit!(ws.fourier, setup, scale * Ju, scale * Jv, scale * Lz)
 
-    # Gradient of F(E, Lz) with respect to the actions
+    # Gradient of F(E, Lz) with respect to the actions, and that of the mirror orbit, for (-k1, -k2, m)
     dFdE, dFdLz = df_derivatives(model, orbit.E, orbit.Lz)
     gradient = dFdE .* freq.Omega .+ (0.0, 0.0, dFdLz)
+    mirrored = (0.0, 0.0, 0.0)
+    if paired
+        dFdE, dFdLz = df_derivatives(model, orbit.E, -orbit.Lz)
+        mirrored = .-dFdE .* freq.Omega .+ (0.0, 0.0, dFdLz)
+    end
 
-    add_resonances!(sums[Lz > 0 ? 1 : 2], ws, setup, freq, scale^3 * jacobian) do k1, k2
-        k1 * gradient[1] + k2 * gradient[2] + m * gradient[3]
+    # The terms of a single orbit enter B with the sign of Lz
+    terms = (sum_of_terms, paired || Lz > 0 ? difference_of_terms : (args...) -> -sum_of_terms(args...))
+    add_resonances!(terms, sums, ws, setup, freq, scale^3 * jacobian) do k1, k2
+        k1 * gradient[1] + k2 * gradient[2] + m * gradient[3],
+        k1 * mirrored[1] + k2 * mirrored[2] + m * mirrored[3]
     end
 end
 
 """
     add_boundary_orbit!(sums, ws, setup, node)
 
-Contribution to `C` of a node of the 2D action grid: mean of both sides of `Lz = 0`.
+Contribution to `C` of a node of the 2D grid: mean of both sides of `Lz = 0`.
 """
 function add_boundary_orbit!(sums, ws, setup::ResponseSetup, node)
-    (; model, m, params) = setup
-    scale = action_scale(model)
-    Ju, Jv, jacobian = action_node_2d(setup.grid, node)
-    for Lz in (params.Lz_offset, -params.Lz_offset)
-        orbit, freq = prepare_orbit!(ws.fourier, setup, scale * Ju, scale * Jv, scale * Lz)
-        weight = m * distribution_function(model, orbit.E, orbit.Lz)
-        add_resonances!((k1, k2) -> weight, sums[1], ws, setup, freq, 0.5 * scale^2 * jacobian)
+    (; model, m) = setup
+    for (orbit, freq, weight) in boundary_orbits(setup.boundary, setup, node)
+        fourier_transform!(ws.fourier, setup, orbit, freq)
+        numerator = 0.5 * m * distribution_function(model, orbit.E, orbit.Lz)
+        add_resonances!((k1, k2) -> (numerator, numerator), (sum_of_terms,), sums, ws, setup, freq, weight)
     end
 end
 
@@ -420,37 +463,55 @@ end
 Orbit of the given actions and its frequencies. Its Fourier transforms are stored in `ws`.
 """
 function prepare_orbit!(ws, setup::ResponseSetup, Ju, Jv, Lz)
-    (; model, basis, m, params, radial_transform) = setup
+    (; model, params) = setup
     orbit = orbit_from_actions(model, Ju, Jv, Lz, params)
     freq = frequencies(model, orbit, params)
-    fourier_transform!(ws, model, basis, m, orbit, freq, params, radial_transform)
+    fourier_transform!(ws, setup, orbit, freq)
     return orbit, freq
 end
 
 """
-    add_resonances!(numerator, sums, ws, setup, freq, jacobian)
+    fourier_transform!(ws, setup, orbit, freq)
 
-Add to the blocks `sums` of a matrix the terms `numerator(k1, k2) Wp Wq / (ω - k⋅Ω)` of all the
-resonances, times `jacobian`. For each frequency, they amount to the matrix product `Wᵀ D W`, with `D`
-the diagonal matrix of the resonant weights.
+Fourier transforms of the basis elements of a calculation along an orbit, stored in `ws`.
 """
-function add_resonances!(numerator, sums, ws::OrbitWorkspace, setup::ResponseSetup, freq, jacobian)
+fourier_transform!(ws, setup::ResponseSetup, orbit, freq) =
+    fourier_transform!(ws, setup.model, setup.basis, setup.m, orbit, freq, setup.params, setup.radial_transform)
+
+"""
+    add_resonances!(numerators, terms, sums, ws, setup, freq, jacobian)
+
+Add to each matrix `sums[i]` the products `Wp Wq terms[i](ω, k⋅Ω, N, N')` of all the resonances, times `jacobian`,
+where `(N, N') = numerators(k1, k2)` for the orbit and its mirror image. For each frequency, they amount to the matrix product `Wᵀ D W`, with `D` the diagonal matrix of
+the resonant weights.
+"""
+function add_resonances!(numerators, terms, sums, ws::OrbitWorkspace, setup::ResponseSetup, freq, jacobian)
     (; m, omegas) = setup
     Omega = freq.Omega
-    for (block, total, bw) in zip(setup.blocks, sums, ws.blocks)
+    for (iblock, (block, bw)) in enumerate(zip(setup.blocks, ws.blocks))
         fill_transforms!(bw, ws.fourier, setup, block)
         for (i, (k1, k2)) in enumerate(block.resonances)
-            bw.numerators[i] = numerator(k1, k2) * jacobian
+            bw.numerators[i], bw.mirrored[i] = numerators(k1, k2) .* jacobian
             bw.frequencies[i] = k1 * Omega[1] + k2 * Omega[2] + m * Omega[3]
         end
+        foreach(terms, sums) do term, total
+            add_products!(term, total[iblock], bw, omegas)
+        end
+    end
+end
 
-        # W is real: the real and imaginary parts are separate real products
-        for (i, omega) in enumerate(omegas)
-            bw.weights .= bw.numerators ./ (omega .- bw.frequencies)
-            for (part, matrix) in ((real, total.real), (imag, total.imag))
-                bw.weighted .= part.(bw.weights) .* bw.W
-                mul!(view(matrix, :, :, i), transpose(bw.W), bw.weighted, 1.0, 1.0)
-            end
+"""
+    add_products!(term, total, bw, omegas)
+
+Add to a [`BlockSum`](@ref StacKK.BlockSum) the products `Wᵀ D W` of a block, for each frequency.
+"""
+function add_products!(term, total, bw::BlockWorkspace, omegas)
+    # W is real: the real and imaginary parts are separate real products
+    for (i, omega) in enumerate(omegas)
+        bw.weights .= term.(omega, bw.frequencies, bw.numerators, bw.mirrored)
+        for (part, matrix) in ((real, total.real), (imag, total.imag))
+            bw.weighted .= part.(bw.weights) .* bw.W
+            mul!(view(matrix, :, :, i), transpose(bw.W), bw.weighted, 1.0, 1.0)
         end
     end
 end

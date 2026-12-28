@@ -86,7 +86,7 @@ end
 """
     tabulate_radial!(ws, model, basis, m, orbit, freq, nbt, transform)
 
-Fill `ws.u` with the radial motion, from the apocentre to the pericentre. The columns of `transform`
+Fill `ws.u` with the radial motion, from the apocentre to the pericentre, or to the axis `u = 0`. The columns of `transform`
 are the components, over those of [`radial_functions!`](@ref StacKK.radial_functions!), of the radial
 functions to consider.
 """
@@ -94,7 +94,7 @@ function tabulate_radial!(ws::FourierWorkspace, model, basis, m, orbit, freq, nb
     Delta = coordinates(model).Delta
     tab = ws.u
     for i in 0:2*nbt
-        theta = pi / 2 - pi / (2.0 * nbt) * i
+        theta = pi / 2 - radial_fraction(orbit) * pi / (2.0 * nbt) * i
         u = from_anomaly(theta, orbit.u0, orbit.u1)
         p = radial_momentum(model, orbit, theta)
         sinhu2 = sinh(u)^2
@@ -102,7 +102,7 @@ function tabulate_radial!(ws::FourierWorkspace, model, basis, m, orbit, freq, nb
         tab.momentum[i+1] = p
         tab.dpdE[i+1] = Delta^2 * sinhu2 / p
         tab.dpdI3[i+1] = -Delta^2 / p
-        tab.dpdLz[i+1] = -orbit.Lz / (p * sinhu2)
+        tab.dpdLz[i+1] = -centrifugal_term(orbit.Lz, p * sinhu2)
         tab.jacobian[i+1] = Delta^4 / freq.jacobian * sinhu2
 
         radial_functions!(ws.radial, basis.radial, m, cosh(u))
@@ -123,14 +123,14 @@ function tabulate_angular!(ws::FourierWorkspace, model, m, orbit, freq, nbt, har
     tab = ws.v
     for i in 0:2*nbt
         theta = -pi / 2.0 / (2.0 * nbt) * i
-        v = from_anomaly(theta, orbit.v0, orbit.v1)
+        v = angular_position(orbit, theta)
         p = angular_momentum(model, orbit, theta)
         sinv2 = sin(v)^2
 
         tab.momentum[i+1] = p
         tab.dpdE[i+1] = Delta^2 * sinv2 / p
         tab.dpdI3[i+1] = Delta^2 / p
-        tab.dpdLz[i+1] = -orbit.Lz / (p * sinv2)
+        tab.dpdLz[i+1] = -centrifugal_term(orbit.Lz, p * sinv2)
         tab.jacobian[i+1] = Delta^4 / freq.jacobian * sinv2
 
         for (f, l) in enumerate(harmonics)
@@ -226,12 +226,20 @@ end
 
 Compute the integrals `Wu`, `WuJ`, `Wv` and `WvJ` of `ws` along an orbit. The Fourier transform of the
 element with radial function `n` and harmonic `l` is `Wu[k, n] WvJ[k, l] + WuJ[k, n] Wv[k, l]`.
+
+For a meridional orbit, the azimuth only jumps on the axis, which is an end of the motions considered here:
+`∂p/∂Lz` vanishes everywhere else.
 """
 function fourier_transform!(ws::FourierWorkspace, model, basis, m, orbit, freq, params, transform)
     (; nbt, kmax) = params
     tabulate_radial!(ws, model, basis, m, orbit, freq, nbt, transform)
     tabulate_angular!(ws, model, m, orbit, freq, nbt, harmonic_indices(basis, m))
-    fourier_integrals!(ws.Wu, ws.WuJ, ws.u, ws.cosines, freq, (1.0 * pi, 0.0, 0.0), pi, nbt, m, kmax)
+    fraction = radial_fraction(orbit)
+    fourier_integrals!(ws.Wu, ws.WuJ, ws.u, ws.cosines, freq, (1.0 * pi, 0.0, 0.0), fraction * pi, nbt, m, kmax)
+    if fraction != 1
+        ws.Wu .*= fraction
+        ws.WuJ .*= fraction
+    end
     fourier_integrals!(ws.Wv, ws.WvJ, ws.v, ws.cosines, freq, (0.0, 0.5 * pi, 0.0), pi / 2, nbt, m, kmax)
     return ws
 end

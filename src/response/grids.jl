@@ -3,7 +3,7 @@
 
 Sampling of action space: a [`GaussLegendreGrid`](@ref) (default) or an [`ActionGrid`](@ref). A subtype has the
 fields `nbJu`, `nbJv` and `nbLz`, and methods for `steps`, `action_node` and `action_node_2d`. The weight
-of a node is its jacobian times the steps.
+of a node is its jacobian times the steps. The nodes must be symmetric in `Lz`.
 
 The actions of a grid are in units of the [`action_scale`](@ref StacKK.action_scale) of the model, so that
 the same grid suits any system of units.
@@ -139,17 +139,6 @@ function GaussLegendreGrid(; nbJu = 16, nbJv = 32, nbLz = 64, scale_J = 0.3, sca
                              weight_Ju, weight_Jv, [reverse(weight_Lz); weight_Lz])
 end
 
-"""
-    gauss_legendre(nb) -> (nodes, weights)
-
-Gauss-Legendre rule with `nb` nodes over `[0, 1]`, from the eigenvectors of its Jacobi matrix
-(Golub-Welsch).
-"""
-function gauss_legendre(nb)
-    values, vectors = eigen(SymTridiagonal(zeros(nb), [k / sqrt(4.0 * k^2 - 1.0) for k in 1:nb-1]))
-    return (1.0 .+ values) ./ 2.0, vectors[1, :] .^ 2
-end
-
 # The weights are included in the jacobian of each node
 steps(::GaussLegendreGrid) = (1.0, 1.0, 1.0)
 
@@ -162,6 +151,33 @@ end
 function action_node_2d(grid::GaussLegendreGrid, index::Int)
     iu, iv = fldmod1(index, grid.nbJv)
     return grid.Ju[iu], grid.Jv[iv], grid.weight_Ju[iu] * grid.weight_Jv[iv]
+end
+
+"""
+    mirror_node(grid, index)
+
+Node of opposite `Lz`, and of the same `Ju` and `Jv`.
+"""
+function mirror_node(grid::AbstractActionGrid, index::Int)
+    index2d, iz = fldmod1(index, grid.nbLz)
+    return index2d * grid.nbLz + 1 - iz
+end
+
+"""
+    grid_part(grid, i, n) -> (; nodes, nodes2d)
+
+Keywords of [`response_matrix`](@ref) for the part `i` out of `n` of the nodes, to distribute a calculation:
+
+```julia
+R = sum(response_matrix(model, basis, m, omega; grid, grid_part(grid, i, 4)...) for i in 1:4)
+```
+
+The nodes with opposite `Lz` are kept in the same part: they share the same orbit, computed only once.
+"""
+function grid_part(grid::AbstractActionGrid, i::Integer, n::Integer)
+    1 <= i <= n || throw(ArgumentError("i must be between 1 and n = $n, got $i"))
+    nodes2d = i:n:grid.nbJu*grid.nbJv
+    return (; nodes = [(k - 1) * grid.nbLz + iz for k in nodes2d for iz in 1:grid.nbLz], nodes2d)
 end
 
 """

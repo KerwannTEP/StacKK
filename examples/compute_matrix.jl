@@ -111,8 +111,7 @@ grid = Grid(; nbJu, nbJv, nbLz)
 R = response_matrix(model, basis, args[:m], complex(args[:re_omega], args[:im_omega]);
                     grid, params, integrands = Symbol(args[:integrands]),
                     gram_schmidt = isempty(args[:gram_schmidt]) ? nothing : Symbol(args[:gram_schmidt]),
-                    nodes = args[:part]:args[:nparts]:length(grid),
-                    nodes2d = args[:part]:args[:nparts]:grid.nbJu*grid.nbJv)
+                    grid_part(grid, args[:part], args[:nparts])...)
 
 display(total_matrix(R; alpha = args[:alpha]))
 println("\ndet(I - M) = ", dielectric_determinant(R; alpha = args[:alpha]))
