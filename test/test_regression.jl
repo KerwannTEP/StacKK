@@ -2,13 +2,13 @@
 # change made to these scripts was to centre their grid in Lz on zero when there is a cutoff:
 #     tLz = -pi/2.0*(1.0-epsJ) + dtLz*(iz-0.5)
 
-@testset "Regression, $(basename(path))" for path in
+@testset "Regression, $(basename(path)), $radial" for radial in (:jacobi, :monomial), path in
         filter(endswith(".hdf5"), readdir(joinpath(@__DIR__, "reference"); join = true))
     h5open(path) do file
         parameter(name) = read_attribute(file, name)
         model = KuzminKutuzov(a = parameter("a"), c = parameter("c"), nbK = parameter("nbK"))
         lmax, mmax, nmax = parameter("lmax"), parameter("mmax"), parameter("nmax")
-        basis = SpheroidalBasis(; lmax, mmax, nmax)
+        basis = SpheroidalBasis(; lmax, mmax, nmax, radial)
         params = NumericalParameters(kmax = parameter("kmax"), nbt = parameter("nbt"),
                                      nbu = parameter("nbu"), nbv = parameter("nbv"))
 
@@ -18,14 +18,15 @@
         cube = ActionGrid(nbJu = 4, nbJv = 4, nbLz = 4)
         nocutoff = ActionGrid(nbJu = 4, nbJv = 4, nbLz = 4, cutoff = 0)
 
-        cases = (("single_after", omega, (; grid, gram_schmidt = :after)),
-                 ("single_before", omega, (; grid, gram_schmidt = :before)),
+        # `after` and `before`, in the names of the data, are the options :shared and :orthonormal
+        cases = (("single_after", omega, (; grid, integrands = :shared)),
+                 ("single_before", omega, (; grid, integrands = :orthonormal)),
                  ("grid_after", omegas, (; grid)),
-                 ("nocutoff_after", omegas, (; grid = nocutoff, gram_schmidt = :after)),
-                 ("nocutoff_before", omegas, (; grid = nocutoff, gram_schmidt = :before)),
+                 ("nocutoff_after", omegas, (; grid = nocutoff, integrands = :shared)),
+                 ("nocutoff_before", omegas, (; grid = nocutoff, integrands = :orthonormal)),
                  ("partial_after", omegas, (; grid, nodes = 11:37, nodes2d = 3:8)),
-                 ("static_after", omega, (; grid = cube, gram_schmidt = :after, rotation = false)),
-                 ("static_before", omega, (; grid = cube, gram_schmidt = :before, rotation = false)))
+                 ("static_after", omega, (; grid = cube, integrands = :shared, rotation = false)),
+                 ("static_before", omega, (; grid = cube, integrands = :orthonormal, rotation = false)))
 
         for m in 0:mmax, (name, frequencies, options) in cases
             R = response_matrix(model, basis, m, frequencies; params, options...)
@@ -34,7 +35,7 @@
                 haskey(file, key) || continue
                 reference = read(file[key])
                 @test size(getfield(R, part)) == size(reference)
-                # :after amplifies rounding errors through the Gram-Schmidt transformation
+                # :shared amplifies rounding errors through the Gram-Schmidt transformation
                 rtol = endswith(name, "after") ? 1e-9 : 1e-12
                 # B vanishes by symmetry for m = 0: compare it to A
                 atol = rtol * norm(read(file["m_$m/$(name)_A"]))

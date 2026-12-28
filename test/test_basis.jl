@@ -17,6 +17,52 @@ end
     @test_throws ErrorException StacKK.parse_coefficient("run(`ls`)")
 end
 
+# Bare functions and densities of Tep et al. (2025), appendix D
+bare_radial(n, xi) = (xi - 1)^n / (xi + 1)^(n + 1)
+function bare_density(l, m, n, xi)
+    C1, C2 = 2 * (1 + 2n * (n + 1) - 3 * (2n + 1)), 2 * (1 - 2 * (n + 1))
+    return (xi - 1)^n / (xi + 1)^(n + 3) * (8n^2 / (xi - 1) + C1 + C2 * (xi - 1)) -
+           (xi - 1)^n / (xi + 1)^(n + 1) * (l * (l + 1) + m^2 / (xi^2 - 1))
+end
+
+@testset "Accuracy of the radial functions" begin
+    # Compared with the exact combinations of the bare functions, in high precision
+    nmax = 30
+    mktempdir() do path
+        StacKK.generate_gram_schmidt(path; lmin = 3, lmax = 3, mmax = 2, nmax)
+        for m in (0, 1, 2)
+            Y = StacKK.load_gram_schmidt(path, 3, m, nmax, :jacobi)
+            @test istriu(Y) && maximum(abs, Y) < 10
+            large = SpheroidalBasis(3, 2, nmax, :jacobi, Dict((3, m) => Y))
+            ns = StacKK.radial_indices(large, m)
+            setprecision(BigFloat, 1024) do
+                exact = [x.sign * sqrt(BigFloat(x.square)) for x in StacKK.exact_gram_schmidt(3, m, nmax)]
+                for xi in (1 + 1e-6, 1.01, 1.5, 4.0, 100.0)
+                    F = [bare_radial(n, big(xi)) for n in ns]
+                    D = [bare_density(3, m, n, big(xi)) for n in ns]
+                    scale = sqrt(coords.Delta)
+                    @test [potential_function(large, coords, 3, m, n, xi) for n in ns] ≈ scale * (exact' * F) rtol = 1e-12
+                    @test [density_function(large, coords, 3, m, n, xi) for n in ns] ≈ scale * (exact' * D) rtol = 1e-12
+                end
+            end
+        end
+    end
+end
+
+@testset "Choice of the radial functions" begin
+    @test basis.radial === :jacobi
+    @test_throws ArgumentError SpheroidalBasis(radial = :legendre)
+    monomial = SpheroidalBasis(lmax = 3, mmax = 2, nmax = 4, radial = :monomial)
+    # Its coefficients are those of the tables, e.g. for l = m = 0 in Tep et al. (2025)
+    @test monomial.gram_schmidt[(0, 0)][1:3, 3] ≈ [2, -16, 20] ./ sqrt(3)
+    # Both choices define the same functions
+    for m in 0:2, (l, n) in basis_elements(basis, m), xi in (1.01, 1.5, 4.0, 100.0)
+        for f in (potential_function, density_function)
+            @test f(monomial, coords, l, m, n, xi) ≈ f(basis, coords, l, m, n, xi) rtol = 1e-9
+        end
+    end
+end
+
 @testset "Bi-orthogonality" begin
     # -∫ F D dξ / Δ = δ, using ξ = (1+x)/(1-x)
     nbx = 5000

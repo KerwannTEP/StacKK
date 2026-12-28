@@ -31,6 +31,19 @@ end
     end
 end
 
+@testset "Large actions" for model in models
+    # Nearly circular, flat and eccentric orbits, whose energies are as low as 1e-7
+    small, large = (1e-7, 1e-5, 1e-2), (50.0, 130.0, 600.0)
+    for Ju in (small..., large...), Jv in (small..., large...), Lz in large
+        orbit = orbit_from_actions(model, Ju, Jv, Lz)
+        @test 0 < orbit.u0 < orbit.u1 && 0 < orbit.v0 < pi / 2
+        @test hypot((actions(model, orbit) .- (Ju, Jv))...) <= 1e-5
+        @test all(isfinite, frequencies(model, orbit).Omega)
+    end
+    # Here, p_v² used to vanish exactly at a node of the integrals over v
+    @test orbit_from_actions(model, 0.016053872760046318, 2.269915096326282e-8, 49.34949725413637).E < 0
+end
+
 @testset "Frequencies" for model in models
     J = (0.4, 0.3, 0.35)
     step(i, h) = ntuple(j -> J[j] + (i == j) * h, 3)
@@ -41,6 +54,14 @@ end
         @test freq.Omega[i] ≈ (plus.E - minus.E) / 2e-3 rtol = 2e-3
         @test freq.dI3[i] ≈ (plus.I3 - minus.I3) / 2e-3 rtol = 2e-3
     end
+end
+
+@testset "Azimuthal frequency close to the centrifugal barrier" begin
+    # The peak of the integrand of ∂Ju/∂Lz is wider than the first step of its sampling
+    model, (Ju, Jv, Lz) = models[1], (0.1, 0.34, 0.35)
+    orbit_at(Lz) = orbit_from_actions(model, Ju, Jv, Lz; nbu = 400, tol = 1e-10)
+    Omega_phi = frequencies(model, orbit_at(Lz); nbu = 400, nbv = 400).Omega[3]
+    @test Omega_phi ≈ (orbit_at(Lz + 1e-3).E - orbit_at(Lz - 1e-3).E) / 2e-3 rtol = 1e-3
 end
 
 @testset "Gradient of F with respect to the actions" begin
