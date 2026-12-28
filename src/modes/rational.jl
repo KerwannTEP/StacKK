@@ -27,6 +27,25 @@ halton_frequencies(re, im, n) =
     [complex(re[1] + (re[2] - re[1]) * halton(i, 2), im[1] + (im[2] - im[1]) * halton(i, 3)) for i in 1:n]
 
 ###############################################################
+# Singular value decomposition
+###############################################################
+
+"""
+    reliable_svd(M; full = false)
+
+Singular value decomposition of `M`. The default algorithm of LAPACK, the fastest one, fails to converge on a few
+matrices out of millions, which depends on their last digits. The slower QR iteration is then used.
+"""
+function reliable_svd(M; full = false)
+    try
+        return svd(M; full)
+    catch e
+        e isa LinearAlgebra.LAPACKException || rethrow()
+        return svd(M; full, alg = LinearAlgebra.QRIteration())
+    end
+end
+
+###############################################################
 # Fit P/Q
 ###############################################################
 
@@ -63,7 +82,7 @@ function RationalFit(omegas, Y; degree = (length(omegas) - 1) ÷ 2, rtol = 1e-12
         norm = maximum(abs, y)
         iszero(norm) && return
         y ./= norm
-        F = svd!([powers (-y .* view(powers, :, 2:degree+1))])
+        F = reliable_svd([powers (-y .* view(powers, :, 2:degree+1))])
         kept = F.S .> rtol * F.S[1]
         solution = F.V[:, kept] * ((F.U[:, kept]' * y) ./ F.S[kept])
         P[:, p, q] = P[:, q, p] = norm .* solution[1:degree+1]
@@ -153,7 +172,7 @@ function AAAFit(omegas, y; tol = 1e-13)
     while length(others) > length(nodes) + 1
         push!(nodes, popat!(others, argmax(residual)))
         cauchy = 1 ./ (omegas[others] .- transpose(omegas[nodes]))
-        w = conj(svd(y[others] .* cauchy .- cauchy .* transpose(y[nodes]); full = true).Vt[end, :])
+        w = conj(reliable_svd(y[others] .* cauchy .- cauchy .* transpose(y[nodes]); full = true).Vt[end, :])
         residual = abs.(y[others] .- (cauchy * (w .* y[nodes])) ./ (cauchy * w))
         maximum(residual) <= tol * maximum(abs, y) && break
     end

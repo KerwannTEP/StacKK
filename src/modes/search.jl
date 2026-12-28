@@ -292,7 +292,7 @@ function contour_modes(matrices, omegas, weights; probes = 10, rtol = 1e-8)
         S0 .+= X
         S1 .+= (omega - centre) .* X
     end
-    F = svd(S0)
+    F = reliable_svd(S0)
     kept = F.S .> rtol * F.S[1]
     return centre .+ eigvals((F.U[:, kept]' * S1 * F.V[:, kept]) ./ transpose(F.S[kept]))
 end

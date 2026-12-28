@@ -31,6 +31,36 @@ end
     end
 end
 
+@testset "Meridional orbits" for model in models
+    params = NumericalParameters(nbt = 400, nbu = 1000, nbv = 1000)
+    for (orbit, jacobian, construct, x) in (
+            (StacKK.inner_meridional_orbit(model, 0.8, 0.3, 0.7)..., x -> StacKK.inner_meridional_orbit(model, x[1], x[2], 1 - x[2]), [0.8, 0.3]),
+            (StacKK.outer_meridional_orbit(model, 0.5, 2.0)..., x -> StacKK.outer_meridional_orbit(model, x[1], x[2]), [0.5, 2.0]))
+        (; E, I3, u0, u1, v0) = orbit
+        inner = StacKK.crosses_between_foci(orbit)
+        @test iszero(orbit.Lz) && E < 0 && (inner ? u0 == -u1 && v0 > 0 : u0 > 0 && v0 == 0)
+        @test abs(StacKK.pu_squared(model, u1, E, 0.0, I3)) < 1e-12
+        @test abs(inner ? StacKK.pv_squared(model, v0, E, 0.0, I3) : StacKK.pu_squared(model, u0, E, 0.0, I3)) < 1e-12
+
+        # Determinants ∂(E, I3)/∂(turning points) and ∂(Ju, Jv)/∂(E, I3)
+        gradient(f) = reduce(hcat, (d = 1e-5 .* (1:2 .== i); (f(x + d) - f(x - d)) / 2e-5) for i in 1:2)
+        determinant = abs(det(gradient(x -> (o = construct(x)[1]; [o.E, o.I3]))))
+        @test determinant ≈ jacobian rtol = 1e-6
+        freq = frequencies(model, orbit, params)
+        @test freq.jacobian * jacobian ≈ abs(det(gradient(x -> [actions(model, construct(x)[1]; nbu = 4000, nbv = 4000)...]))) rtol = 1e-3
+
+        # The azimuth jumps by π at each crossing of the axis
+        @test freq.Omega[3] ≈ (inner ? freq.Omega[1] / 2 : freq.Omega[2])
+
+        # Limit of the orbits of the same actions when Lz → 0
+        Ju, Jv = actions(model, orbit; nbu = 4000, nbv = 4000)
+        near = orbit_from_actions(model, Ju, Jv, 1e-4; nbu = 4000, tol = 1e-9)
+        @test near.E ≈ E rtol = 1e-3
+        limit = frequencies(model, near; nbu = 4000, nbv = 4000)
+        @test all(isapprox.(limit.Omega, freq.Omega; rtol = 1e-2))
+    end
+end
+
 @testset "Large actions" for model in models
     # Nearly circular, flat and eccentric orbits, whose energies are as low as 1e-7
     small, large = (1e-7, 1e-5, 1e-2), (50.0, 130.0, 600.0)

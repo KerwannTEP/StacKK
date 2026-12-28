@@ -29,6 +29,8 @@ using LinearAlgebra
 using Scratch
 using SphericalHarmonics
 
+include("quadrature.jl")
+
 # Coordinates and models
 include("coordinates.jl")
 include("models/interface.jl")
@@ -38,6 +40,7 @@ include("models/kuzmin_kutuzov.jl")
 include("parameters.jl")
 include("orbits/bisection.jl")
 include("orbits/motion.jl")
+include("orbits/meridional.jl")
 include("orbits/actions.jl")
 include("orbits/inversion.jl")
 
@@ -48,6 +51,7 @@ include("basis/orthogonalisation.jl")
 
 # Response matrix
 include("response/grids.jl")
+include("response/boundary.jl")
 include("response/fourier.jl")
 include("response/response_matrix.jl")
 
@@ -63,7 +67,7 @@ export potential, density, distribution_function
 export NumericalParameters
 export Orbit, actions, frequencies, orbit_from_actions
 export SpheroidalBasis, basis_elements, potential_function, density_function
-export ActionGrid, GaussLegendreGrid, frequency_grid
+export ActionGrid, GaussLegendreGrid, grid_part, frequency_grid
 export ResponseMatrix, response_matrix, total_matrix, dielectric_determinant
 export FittedResponse, fit_response
 export Mode, find_modes, refine_modes
