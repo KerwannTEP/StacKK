@@ -26,7 +26,7 @@ using StacKK
 
 model  = KuzminKutuzov(a = 0.9, c = 0.1)
 basis  = SpheroidalBasis(lmax = 3, mmax = 2, nmax = 3)
-grid   = ActionGrid(nbJu = 32, nbJv = 32, nbLz = 32)
+grid   = GaussLegendreGrid(nbJu = 16, nbJv = 32, nbLz = 64)
 params = NumericalParameters(kmax = 10)
 
 # Response matrix for m = 2 at a complex frequency
@@ -39,11 +39,20 @@ dielectric_determinant(R; alpha = 0.5)   # det(I - M), which vanishes for a mode
 omegas = frequency_grid(range(-0.5, 0.5, length = 50), range(0.01, 0.2, length = 20))
 R = response_matrix(model, basis, 2, omegas; grid, params)
 dielectric_determinant(R)                # one value per frequency
+
+# Unstable modes with a frequency in a region of the complex plane, for several rotation parameters
+modes = find_modes(model, basis, 2; re = (0.0, 1.5), im = (0.05, 0.7), alpha = [0.5, 1], grid, params)
+modes[1].omega
+
+# The reliable ones do not move with a finer grid
+refine_modes(model, basis, 2, modes; grid = GaussLegendreGrid(nbJu = 24, nbJv = 48, nbLz = 96), params)
 ```
 
 Start Julia with `--threads=auto` to use all the cores. Useful options of `response_matrix`:
 
-- `gram_schmidt = :before` is slower than the default `:after`, but remains accurate for `nmax > 10`;
+- `integrands = :orthonormal` integrates the orthonormal functions of the basis along the orbits. It is slower
+  than the default `:shared`, which integrates functions common to all the harmonics, and only useful to check
+  its rounding errors;
 - `rotation = false` skips the matrix `C`, which non-rotating systems do not need;
 - `nodes` and `nodes2d` restrict the calculation to a part of the action grid. Matrices obtained
   from distinct parts (e.g. on different machines) are combined with `+`.
@@ -52,8 +61,18 @@ The script `examples/compute_matrix.jl` gives access to these from the command l
 
 ```sh
 julia --project=examples -e 'using Pkg; Pkg.instantiate()'
-julia --project=examples --threads=auto examples/compute_matrix.jl --m 2 --nbJ 32 --alpha 0.5
+julia --project=examples --threads=auto examples/compute_matrix.jl --m 2 --nodes 16 32 64 --alpha 0.5
 ```
+
+The script `examples/find_modes.jl` searches the unstable modes, and `examples/mode_isocontours.jl` draws one:
+its determinant in the complex plane, as in figure 1 of Tep et al. (2025), and the isosurfaces of its density:
+
+```sh
+julia --project=examples --threads=auto examples/find_modes.jl --a 0.7 --c 0.3 --alpha 0.75 1 --check
+julia --project=examples --threads=auto examples/mode_isocontours.jl
+```
+
+Use `--help` for the list of the options of each script. The option `--project=examples` is required.
 
 ## Using another Stäckel potential
 
@@ -83,7 +102,16 @@ e.g. before starting several processes:
 StacKK.generate_gram_schmidt("my_coeffs"; lmax = 10, mmax = 2, nmax = 30)
 ```
 
-For `nmax > 10`, remember to call `response_matrix` with `gram_schmidt = :before`.
+Two evaluations of the same radial functions are available:
+
+- `radial = :jacobi` (default) combines orthogonal polynomials. Rounding errors remain negligible for
+  large `nmax`, but the action grid and `nbt` must resolve the oscillations of the functions;
+- `radial = :monomial` combines the bare functions of Tep et al. (2025). Rounding errors increase with
+  `nmax`: about `1e-3` on the radial functions for `nmax = 20`.
+
+```julia
+basis = SpheroidalBasis(lmax = 10, mmax = 2, nmax = 10, radial = :monomial)
+```
 
 ## Organisation
 
@@ -95,8 +123,9 @@ For `nmax > 10`, remember to call `response_matrix` with `gram_schmidt = :before
 | `src/basis/`          | bi-orthogonal basis, check and calculation of its coefficients           |
 | `GS_coeffs/`          | tabulated Gram-Schmidt coefficients                                      |
 | `src/response/`       | action grids, angular Fourier transforms, response matrix                |
+| `src/modes/`          | search of the modes, rational fits of the response matrix                |
 | `test/`               | unit tests, and comparison with matrices from the original scripts       |
-| `examples/`           | command-line script, user-defined model                                  |
+| `examples/`           | command-line scripts, user-defined model                                 |
 | `docs/`               | sources of the documentation                                             |
 
 ## Tests

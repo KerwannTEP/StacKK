@@ -42,3 +42,12 @@ Public = false
 Filter = Main.is_internal
 Pages = ["response/grids.jl", "response/fourier.jl", "response/response_matrix.jl"]
 ```
+
+## Modes
+
+```@autodocs
+Modules = [StacKK]
+Public = false
+Filter = Main.is_internal
+Pages = ["modes/rational.jl", "modes/sources.jl", "modes/search.jl", "modes/find_modes.jl"]
+```

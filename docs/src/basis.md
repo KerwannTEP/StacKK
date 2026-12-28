@@ -36,6 +36,37 @@ using StacKK
 string.(StacKK.exact_gram_schmidt(2, 0, 2))
 ```
 
+## Choice of the radial functions
+
+With ``x = (\xi - 1)/(\xi + 1)``, the bare functions are ``F_n = (1-x)/2 \; x^n``. For large ``n``, they
+are almost collinear: the coefficients ``\mathbf{Y}`` have alternate signs and reach ``10^{13}`` for
+`nmax = 20`, and the sum loses as many digits in double precision. Two choices are available, with the
+keyword `radial` of [`SpheroidalBasis`](@ref).
+
+With `radial = :monomial`, the bare functions and the coefficients ``\mathbf{Y}`` are used as they are.
+The error on the radial functions is about `1e-13` for `nmax = 6`, `1e-10` for `nmax = 10`, and `1e-3`
+for `nmax = 20`.
+
+With `radial = :jacobi`, the default, the monomials are replaced by polynomials which are orthogonal over ``0 \leq x \leq 1``,
+
+```math
+x^n \;\to\; x^{n_0} P^{(0,\, 2 n_0)}_{n - n_0}(2x - 1) ,
+```
+
+where ``P^{(\alpha, \beta)}_j`` are the Jacobi polynomials, and ``n_0 = 0`` if ``m = 0`` (Legendre
+polynomials), or ``n_0 = 1`` otherwise. They are evaluated by recurrence. If ``\mathbf{C}`` holds the
+rational components of the monomials over these polynomials, those of the orthonormal functions are
+``\mathbf{C} \mathbf{Y}``. This product is computed in high precision when loading the basis. As
+``\mathbf{C}`` is triangular, the orthonormal functions are the same, but their components are now of
+order unity:
+
+```@example basis
+basis = SpheroidalBasis(lmax = 2, mmax = 2, nmax = 20)
+maximum(abs, basis.gram_schmidt[(2, 2)])
+```
+
+The radial functions are then accurate to about `1e-14`, up to `nmax = 40` at least.
+
 ## Tables
 
 The package ships the coefficients up to `nmax = 20`, for `l ≤ 50` if `m = 0`, and for part of the

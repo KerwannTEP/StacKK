@@ -44,7 +44,7 @@ All the functions of the package then accept this model:
 model = TracerPopulation(SpheroidalCoordinates(0.9, 0.1), 0.02, 3.5)
 basis = SpheroidalBasis(lmax = 3, mmax = 2, nmax = 3)
 R = response_matrix(model, basis, 2, -0.1 + 0.08im;
-                    grid = ActionGrid(nbJu = 6, nbJv = 6, nbLz = 6),
+                    grid = GaussLegendreGrid(nbJu = 6, nbJv = 6, nbLz = 6),
                     params = NumericalParameters(kmax = 4))
 dielectric_determinant(R)
 ```

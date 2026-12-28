@@ -17,6 +17,18 @@ potential(model, 1.0, 0.5), density(model, 1.0, 0.5)
 By default `G = M = 1`. The functions of the position take the spheroidal coordinates `(u, v)`; see
 [`cylindrical_from_uv`](@ref) for the corresponding `(R, z)`.
 
+### Units
+
+Any consistent system of units can be used: energies are in units of ``GM/L``, actions of
+``\sqrt{GML}``, and frequencies of ``\sqrt{GM/L^3}``, where ``L`` is the unit of `a` and `c`. The action
+grids and the tolerances are relative to scales computed from the model, [`StacKK.action_scale`](@ref) and
+[`StacKK.energy_scale`](@ref). They need no adjustment. The response matrix is dimensionless.
+
+```@example guide
+galaxy = KuzminKutuzov(a = 4.5, c = 0.5, G = 4.30091e-6, M = 1e11)    # kpc, km/s, solar masses
+StacKK.action_scale(galaxy)                                           # in kpc km/s
+```
+
 ## Basis
 
 ```@example guide
@@ -30,7 +42,7 @@ The coefficients of the basis are checked, and computed if needed: see
 ## Response matrix
 
 ```@example guide
-grid = ActionGrid(nbJu = 6, nbJv = 6, nbLz = 6)
+grid = GaussLegendreGrid(nbJu = 6, nbJv = 6, nbLz = 6)
 params = NumericalParameters(kmax = 4)
 R = response_matrix(model, basis, 2, -0.1 + 0.08im; grid, params)
 ```
@@ -59,19 +71,76 @@ omegas[argmin(abs.(determinants))]
 Modes are the zeros of the determinant. Unstable modes have a positive imaginary part. The matrix is
 computed without analytic continuation: use frequencies in the upper half of the complex plane.
 
+## Modes
+
+[`find_modes`](@ref) searches the unstable modes in a region of the complex plane:
+
+```@example guide
+model = KuzminKutuzov(a = 0.7, c = 0.3)
+basis = SpheroidalBasis(lmax = 6, mmax = 2, nmax = 4)
+grid = GaussLegendreGrid(nbJu = 10, nbJv = 10, nbLz = 10)
+modes = find_modes(model, basis, 2; re = (0.0, 1.2), im = (0.05, 0.4), alpha = 1, grid, params)
+```
+
+Each [`Mode`](@ref) has a frequency `omega`, a `parity` with respect to `z → -z`, and `components` over the
+elements of the basis. All the values of `alpha` can be given at once, as they share the same matrices.
+
+A mode of the matrix is not always a mode of the cluster: weakly growing ones are often artefacts of the
+action grid. Those which are reliable do not move with a finer grid:
+
+```@example guide
+finer = GaussLegendreGrid(nbJu = 14, nbJv = 14, nbLz = 14)
+refine_modes(model, basis, 2, modes; grid = finer, params)
+```
+
+The displacement shows that the first grid, kept small for the example, is too coarse. The same check is
+needed for the size of the basis.
+
+### How the modes are found
+
+By default, the matrix is computed at 40 frequencies, in a single pass over the orbits, and each of its
+elements is fitted by a rational function of the frequency. The modes are located and refined with this fit,
+then corrected with the matrix itself. The fit can be used on its own, for instance to draw a map of the
+determinant or to change `alpha`, without any other orbit:
+
+```@example guide
+fit = fit_response(model, basis, 2; re = (0.0, 1.2), im = (0.05, 0.4), grid, params)
+omegas = [complex(x, y) for x in range(0, 1.2, 100), y in range(0.05, 0.4, 50)]
+determinants = dielectric_determinant(fit, omegas; alpha = 1)
+find_modes(fit; alpha = [0.9, 1], correct = false)
+```
+
+The keywords `evaluation` and `search` of [`find_modes`](@ref) give access to other methods, which are useful
+to check the result. In particular `evaluation = :direct` uses no fit.
+
+The script `examples/find_modes.jl` of the repository does this from the command line, with the option
+`--check` to refine the grid. `examples/mode_isocontours.jl` draws the map
+of the determinant around a mode, as in figure 1 of Tep et al. (2025), and the isosurfaces of its density.
+
 ## Accuracy
 
 Increase the following parameters until the result no longer changes:
 
 | Parameter                                | Role                                               |
 |:-----------------------------------------|:---------------------------------------------------|
-| `nbJu`, `nbJv`, `nbLz` of [`ActionGrid`](@ref) | number of orbits; more are needed for a small `Im(ω)` |
+| `nbJu`, `nbJv`, `nbLz` of [`GaussLegendreGrid`](@ref) | number of orbits; more are needed for a small `Im(ω)`, first in `Lz` |
 | `lmax`, `nmax` of [`SpheroidalBasis`](@ref) | spatial resolution                              |
 | `kmax` of [`NumericalParameters`](@ref)  | number of resonances                               |
 | `nbt`, `nbu`, `nbv` of [`NumericalParameters`](@ref) | sampling of each orbit                 |
 
-For `nmax` larger than about 10, use `gram_schmidt = :before`. The default, `:after`, is faster but is
-affected by the cancellation of large numbers.
+With the default `radial = :jacobi` of [`SpheroidalBasis`](@ref), rounding errors remain negligible for
+large `nmax`. With `radial = :monomial`, they increase: see [Biorthogonal basis](basis.md). The action grid
+and `nbt` must however be fine enough for the oscillations of the radial functions.
+
+The matrix converges at a different rate in each action. For `a = 0.88`, `c = 0.12`, `lmax = 30`, `nmax = 10`
+and `Im(ω) ≥ 0.1`, doubling the number of nodes from 24 in each action changes the matrix by 0.0001 % for
+`Ju`, 0.4 % for `Jv` and 22 % for `Lz`. This is why the default grid has 16 × 32 × 64 nodes. The frequency of a
+mode may be converged long before the whole matrix is.
+
+[`GaussLegendreGrid`](@ref) concentrates the orbits where the distribution function of a flattened
+system is peaked. [`ActionGrid`](@ref), a midpoint rule
+in the arctangents of the actions, needs more orbits for the same accuracy, except for a small
+`Im(ω)`. Comparing both is a way to check the result.
 
 If the system does not rotate, `rotation = false` skips the part `C`.
 

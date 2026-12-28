@@ -25,7 +25,7 @@ using StacKK
 
 model = KuzminKutuzov(a = 0.9, c = 0.1)                 # the cluster
 basis = SpheroidalBasis(lmax = 3, mmax = 2, nmax = 3)   # the potential-density basis
-grid = ActionGrid(nbJu = 8, nbJv = 8, nbLz = 8)         # the sampling of the orbits
+grid = GaussLegendreGrid(nbJu = 8, nbJv = 8, nbLz = 8)  # the sampling of the orbits
 
 # Response matrix for m = 2, at the complex frequency ω
 R = response_matrix(model, basis, 2, -0.1 + 0.08im; grid)

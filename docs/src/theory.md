@@ -86,7 +86,9 @@ The density, and hence the potential, do not depend on ``\alpha``. Since the der
 
 ## Numerical method
 
-- **Action space** is sampled with the midpoint rule, uniformly in the arctangents of the actions.
+- **Action space** is sampled by default with a Gauss-Legendre rule in ``t``, with
+  ``J_u, J_v \propto t^2 / (1 - t)`` and ``|L_z| \propto t / (1 - t)``. A midpoint rule, uniform in the
+  arctangents of the actions, is also available.
 - **The integrals of motion** of each node are found with Newton's method.
 - **Fourier transforms** are split into products of integrals over ``u`` and ``v``. These are computed
   with a fourth-order Runge-Kutta scheme, jointly with the angles.

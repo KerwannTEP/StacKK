@@ -36,6 +36,8 @@ staeckel_derivative
 df_derivatives
 gravitational_constant
 central_potential
+energy_scale
+action_scale
 radial_force_term
 angular_force_term
 ```
@@ -78,6 +80,17 @@ total_matrix
 dielectric_determinant
 Base.:+(::ResponseMatrix, ::ResponseMatrix)
 ActionGrid
+GaussLegendreGrid
 frequency_grid
 NumericalParameters
+```
+
+## Modes
+
+```@docs
+find_modes
+Mode
+refine_modes
+fit_response
+FittedResponse
 ```
