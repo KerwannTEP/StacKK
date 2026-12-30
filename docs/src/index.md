@@ -13,10 +13,8 @@ Julia 1.10 or later is required. From the Julia prompt:
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/KerwannTEP/StacKK.jl")
+Pkg.add("StacKK")
 ```
-
-Once the package is in the General registry, `Pkg.add("StacKK")` is sufficient.
 
 ## A first calculation
 

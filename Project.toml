@@ -1,6 +1,6 @@
 name = "StacKK"
 uuid = "0d8c3883-a37e-4d8e-8d5b-e74f8baf80d8"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Kerwann Tep"]
 
 [deps]

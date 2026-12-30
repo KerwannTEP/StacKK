@@ -6,3 +6,5 @@ docs/build/
 /tep2025/
 *.png
 *.pdf
+*.gif
+paper_anisotropic/
