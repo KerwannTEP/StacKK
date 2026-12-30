@@ -1,6 +1,6 @@
 # StacKK
 
-[![Documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://KerwannTEP.github.io/StacKK.jl/dev/)
+[![Documentation](https://img.shields.io/badge/docs-stable-blue.svg)](https://KerwannTEP.github.io/StacKK.jl/stable/)
 [![CI](https://github.com/KerwannTEP/StacKK.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/KerwannTEP/StacKK.jl/actions/workflows/CI.yml)
 
 Mode computation of the Kuzmin-Kutuzov Staeckel cluster, used for
