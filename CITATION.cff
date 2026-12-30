@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this package, please cite the article below."
+title: "StacKK.jl"
+type: software
+authors:
+  - family-names: Tep
+    given-names: Kerwann
+repository-code: "https://github.com/KerwannTEP/StacKK.jl"
+preferred-citation:
+  type: article
+  title: "Linear response of rotating and flattened stellar clusters: the oblate Kuzmin-Kutuzov Stäckel family"
+  authors:
+    - family-names: Tep
+      given-names: Kerwann
+    - family-names: Pichon
+      given-names: Christophe
+    - family-names: Petersen
+      given-names: "Michael S."
+  journal: "The Astrophysical Journal"
+  volume: 986
+  issue: 2
+  start: 203
+  year: 2025
+  doi: "10.3847/1538-4357/add5e5"
